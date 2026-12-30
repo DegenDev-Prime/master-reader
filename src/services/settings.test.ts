@@ -47,14 +47,30 @@ describe('mergeSettings', () => {
     const merged = mergeSettings({
       offlineMode: 'yes',
       chapterSortPreferences: null,
+      opdsCatalogs: 'https://example.com',
       reader: { fontSize: 'huge', theme: 'neon' },
       backup: { levels: ['meta', 'bogus'] },
     });
     expect(merged.offlineMode).toBe(defaultSettings.offlineMode);
     expect(merged.chapterSortPreferences).toEqual({});
+    expect(merged.opdsCatalogs).toEqual([]);
     expect(merged.reader.fontSize).toBe(defaultSettings.reader.fontSize);
     expect(merged.reader.theme).toBe(defaultSettings.reader.theme);
     expect(merged.backup.levels).toEqual(defaultSettings.backup.levels);
+  });
+
+  it('keeps valid OPDS catalog URLs and drops non-strings and non-URLs', () => {
+    const merged = mergeSettings({
+      opdsCatalogs: [
+        'https://a.example/opds',
+        42,
+        null,
+        'https://b.example/opds',
+        'not a url',
+        'ftp://c.example/opds',
+      ],
+    });
+    expect(merged.opdsCatalogs).toEqual(['https://a.example/opds', 'https://b.example/opds']);
   });
 
   it('drops cached updater state and unknown keys from backups', () => {

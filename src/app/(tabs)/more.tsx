@@ -24,6 +24,12 @@ export default function MoreScreen() {
             onPress={() => router.push('/history')}
           />
           <NavRow
+            icon="download-outline"
+            label={t('more.import')}
+            description={t('more.importDescription')}
+            onPress={() => router.push('/import')}
+          />
+          <NavRow
             icon="cloud-download-outline"
             label={t('more.downloads')}
             description={t('more.downloadsDescription')}

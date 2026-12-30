@@ -34,6 +34,7 @@ import type { ReadingProgress } from '@/models/story';
 import { getSource } from '@/services/source-manager';
 import { downloadChapterRange } from '@/services/chapter-downloads';
 import { syncNovel } from '@/services/novel-catalog';
+import { isLocalNovel } from '@/services/import/local-source';
 import { useSettingsStore } from '@/stores/settings';
 import { useLibraryStore } from '@/stores/library';
 import { withAlpha } from '@/utils/color';
@@ -278,6 +279,7 @@ export default function StoryScreen() {
         return;
       }
       if (value === 'open') {
+        if (isLocalNovel(sourceId)) return;
         const source = getSource(sourceId);
         void Linking.openURL(novel?.url ?? source.info.baseUrl);
         return;
@@ -357,7 +359,7 @@ export default function StoryScreen() {
             <ThemedText type="title2" accessibilityRole="header">
               {novel.title}
             </ThemedText>
-            {novel.authorId && getSource(sourceId).getAuthor ? (
+            {novel.authorId && !isLocalNovel(sourceId) && getSource(sourceId).getAuthor ? (
               <Pressable
                 onPress={() => openAuthor(sourceId, novel.authorId ?? '')}
                 accessibilityRole="link"
@@ -568,8 +570,12 @@ export default function StoryScreen() {
         visible={menuOpen}
         title={novel.title}
         options={[
-          { value: 'refresh', label: t('common.refresh'), icon: 'refresh' },
-          { value: 'open', label: t('story.openWeb'), icon: 'open-outline' },
+          ...(!isLocalNovel(sourceId)
+            ? [
+                { value: 'refresh', label: t('common.refresh'), icon: 'refresh' as const },
+                { value: 'open', label: t('story.openWeb'), icon: 'open-outline' as const },
+              ]
+            : []),
           { value: 'read', label: t('story.markAllRead'), icon: 'checkmark-done-outline' },
           { value: 'unread', label: t('story.markAllUnread'), icon: 'ellipse-outline' },
           ...(inLibrary
@@ -610,6 +616,7 @@ function TopBar({ onBack, right }: { onBack: () => void; right?: ReactNode }) {
 }
 
 function getSourceName(sourceId: string): string {
+  if (isLocalNovel(sourceId)) return t('import.sourceName');
   try {
     return getSource(sourceId).info.name;
   } catch {

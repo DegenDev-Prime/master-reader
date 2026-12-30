@@ -1,5 +1,6 @@
 import { libraryRepository, storiesRepository } from '@/db/repositories';
 
+import { isLocalNovel } from './import/local-source';
 import { getSource } from './source-manager';
 
 export type LibraryUpdateResult = {
@@ -18,6 +19,7 @@ export async function updateLibrary(): Promise<LibraryUpdateResult> {
   const result: LibraryUpdateResult = { checked: entries.length, updated: 0, failed: 0 };
 
   for (const entry of entries) {
+    if (isLocalNovel(entry.sourceId)) continue;
     try {
       const source = getSource(entry.sourceId);
       const details = await source.getStory(entry.storyId, { includeContent: false });

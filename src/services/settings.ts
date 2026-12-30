@@ -73,6 +73,8 @@ export type AppSettings = {
   defaultLibraryView: LibraryView;
   /** Per-story chapter sort choices, keyed by `sourceId:novelId`. */
   chapterSortPreferences: Record<string, ChapterSortPreference>;
+  /** OPDS catalog feed URLs the user added on the Import screen. */
+  opdsCatalogs: string[];
   reader: ReaderSettings;
   narration: NarrationSettings;
   backup: BackupSettings;
@@ -123,6 +125,7 @@ export const defaultSettings: AppSettings = {
   enableImmersiveReading: true,
   defaultLibraryView: 'list',
   chapterSortPreferences: {},
+  opdsCatalogs: [],
   reader: defaultReaderSettings,
   narration: defaultNarrationSettings,
   backup: defaultBackupSettings,
@@ -165,7 +168,7 @@ const backupPatchSchema = z
 
 type ScalarKey = Exclude<
   keyof AppSettings,
-  'reader' | 'narration' | 'backup' | 'chapterSortPreferences'
+  'reader' | 'narration' | 'backup' | 'chapterSortPreferences' | 'opdsCatalogs'
 >;
 
 const scalarValidators: Record<ScalarKey, z.ZodType> = {
@@ -204,6 +207,7 @@ export function mergeSettings(stored: Record<string, unknown> | null | undefined
   const result: AppSettings = {
     ...defaultSettings,
     chapterSortPreferences: {},
+    opdsCatalogs: [],
     reader: { ...defaultReaderSettings },
     narration: { ...defaultNarrationSettings },
     backup: { ...defaultBackupSettings },
@@ -238,6 +242,12 @@ export function mergeSettings(stored: Record<string, unknown> | null | undefined
           const pref = normalizeChapterSortPreference(raw);
           if (pref) result.chapterSortPreferences[storyKey] = pref;
         }
+      }
+    } else if (key === 'opdsCatalogs') {
+      if (Array.isArray(value)) {
+        result.opdsCatalogs = value.filter(
+          (item): item is string => typeof item === 'string' && /^https?:\/\/.+/i.test(item),
+        );
       }
     } else {
       const validator = scalarValidators[key as ScalarKey];

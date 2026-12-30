@@ -13,6 +13,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AgeGate } from '@/components/age-gate';
 import { BrowserHost } from '@/components/browser-host';
 import { DatabaseGate } from '@/db/provider';
+import { useAppUpdateStore } from '@/stores/app-update';
 import { useSettingsStore } from '@/stores/settings';
 import { recoverInterruptedDownloads } from '@/services/downloads';
 import { syncLibraryUpdateTask } from '@/tasks/library-update';
@@ -92,6 +93,7 @@ function ThemedRoot() {
   const preference = useSettingsStore((state) => state.settings.theme);
   const ageConfirmed = useSettingsStore((state) => state.settings.ageConfirmed);
   const checkForLibraryUpdates = useSettingsStore((state) => state.settings.checkForLibraryUpdates);
+  const checkForAppUpdates = useSettingsStore((state) => state.settings.checkForAppUpdates);
   const setSetting = useSettingsStore((state) => state.setSetting);
 
   useEffect(() => {
@@ -101,6 +103,11 @@ function ThemedRoot() {
   useEffect(() => {
     void syncLibraryUpdateTask(checkForLibraryUpdates);
   }, [checkForLibraryUpdates]);
+
+  useEffect(() => {
+    if (!ageConfirmed || !checkForAppUpdates) return;
+    void useAppUpdateStore.getState().check();
+  }, [ageConfirmed, checkForAppUpdates]);
 
   // Runs once, before any download worker can start, so no in-flight run is
   // ever clobbered by the re-queue.

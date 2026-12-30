@@ -162,7 +162,8 @@ describe('NovelFireSource', () => {
     expect(list.map((chapter) => chapter.id)).toEqual(['1', '2', '3']);
     expect(list.map((chapter) => chapter.number)).toEqual([1, 2, 3]);
     expect(list[0].url).toBe('https://novelphoenix.com/novel/shadow-slave/chapter-1');
-    expect(list[0].publishedAt).toBeNull();
+    expect(typeof list[0].publishedAt).toBe('number');
+    expect(list[0].publishedAt).toBeLessThan(Date.now() / 1000 - 3 * 365 * 24 * 60 * 60);
   });
 
   it('fetches a chapter content lazily', async () => {

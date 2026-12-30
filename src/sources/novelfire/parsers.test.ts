@@ -11,6 +11,7 @@ import {
   parseCount,
   parseLastPage,
   parseListing,
+  parseRelativeChapterAge,
   slugFromHref,
 } from './parsers';
 
@@ -25,6 +26,13 @@ describe('slugFromHref', () => {
     expect(slugFromHref('/novel/shadow-slave')).toBe('shadow-slave');
     expect(slugFromHref('/novel/shadow-slave/chapter-1')).toBe('shadow-slave');
     expect(slugFromHref('/book/shadow-slave')).toBe('shadow-slave');
+  });
+
+  it('extracts the slug from an absolute URL', () => {
+    expect(slugFromHref('https://novelphoenix.com/novel/shadow-slave')).toBe('shadow-slave');
+    expect(slugFromHref('https://novelphoenix.com/novel/shadow-slave/chapter-1')).toBe(
+      'shadow-slave',
+    );
   });
 });
 
@@ -126,13 +134,47 @@ describe('parseChapterDate', () => {
   });
 });
 
+describe('parseRelativeChapterAge', () => {
+  it('parses years, months and days ago', () => {
+    const now = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+    expect(parseRelativeChapterAge('4 years ago', now)).toBe(
+      Math.round(now / 1000) - 4 * 365 * 24 * 60 * 60,
+    );
+    expect(parseRelativeChapterAge('3 months ago', now)).toBe(
+      Math.round(now / 1000) - 3 * 30 * 24 * 60 * 60,
+    );
+    expect(parseRelativeChapterAge('7 days ago', now)).toBe(
+      Math.round(now / 1000) - 7 * 24 * 60 * 60,
+    );
+    expect(parseRelativeChapterAge('not a date', now)).toBeNull();
+    expect(parseRelativeChapterAge('', now)).toBeNull();
+  });
+});
+
 describe('parseChapterList', () => {
   it('maps and sorts chapters by number', () => {
     const list = parseChapterList(chapters(), 'shadow-slave');
     expect(list).toHaveLength(3);
     expect(list.map((entry) => entry.number)).toEqual([1, 2, 3]);
     expect(list[0].title).toBe('Nightmare Begins');
-    expect(list[0].publishedAt).toBeNull();
+    // The fixture shows "4 years ago" for every chapter.
+    expect(
+      list.every(
+        (entry) =>
+          entry.publishedAt != null &&
+          entry.publishedAt <= Date.now() / 1000 - 3 * 365 * 24 * 60 * 60,
+      ),
+    ).toBe(true);
+  });
+
+  it('parses chapters from absolute mirror links', () => {
+    const html = chapters().replace(
+      'href="/novel/shadow-slave/chapter-',
+      'href="https://novelphoenix.com/novel/shadow-slave/chapter-',
+    );
+    const list = parseChapterList(html, 'shadow-slave');
+    expect(list.map((entry) => entry.number)).toEqual([1, 2, 3]);
+    expect(list.every((entry) => entry.publishedAt != null)).toBe(true);
   });
 });
 

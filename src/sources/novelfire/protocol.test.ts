@@ -30,12 +30,26 @@ describe('novelfire protocol', () => {
     expect(chapterNumberFromId('0')).toBeNull();
   });
 
-  it('extracts and unescapes a mirror redirect target', () => {
+  it('extracts and unescapes a mirror redirect target on an allowed host', () => {
     const html =
       '<html><script>setTimeout(() => { window.location.href = "https:\\/\\/novelphoenix.com\\/novel\\/a\\/chapter-1?noti=1"; }, 5);</script></html>';
 
     expect(chapterRedirectTarget(html)).toBe('https://novelphoenix.com/novel/a/chapter-1?noti=1');
     expect(isChapterInterstitial(html)).toBe(true);
+  });
+
+  it('ignores redirect targets outside the allowed HTTPS hosts', () => {
+    const hostile =
+      '<html><script>window.location.href = "https:\\/\\/evil.example\\/chapter-1";</script></html>';
+    const insecure =
+      '<html><script>window.location.href = "http:\\/\\/novelphoenix.com\\/chapter-1";</script></html>';
+    const credentials =
+      '<html><script>window.location.href = "https:\\/\\/user@novelphoenix.com\\/chapter-1";</script></html>';
+
+    expect(chapterRedirectTarget(hostile)).toBeNull();
+    expect(chapterRedirectTarget(insecure)).toBeNull();
+    expect(chapterRedirectTarget(credentials)).toBeNull();
+    expect(isChapterInterstitial(hostile)).toBe(false);
   });
 
   it('does not treat a real chapter as an interstitial', () => {

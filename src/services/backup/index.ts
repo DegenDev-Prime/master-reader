@@ -17,7 +17,7 @@ import {
   type NewSourceRow,
 } from '@/db/repositories';
 import type { Story, StoryPage } from '@/models/story';
-import type { BackupLevel } from '@/services/settings';
+import { pickAppSettings, type BackupLevel } from '@/services/settings';
 import { useSettingsStore } from '@/stores/settings';
 import { nowSeconds } from '@/utils/time';
 
@@ -114,7 +114,7 @@ export async function createBackupData(
     downloads,
     narration,
     narrationBookmarks,
-    settings,
+    settings: pickAppSettings(settings),
     sources: sources as unknown as Record<string, unknown>[],
   };
 }
@@ -327,7 +327,7 @@ export async function restoreBackup(
     await sourcesRepository.upsert(source as unknown as NewSourceRow);
   }
 
-  await settingsRepository.setMany(envelope.data.settings);
+  await settingsRepository.setMany(pickAppSettings(envelope.data.settings));
   await useSettingsStore.getState().reload();
 
   return counts;

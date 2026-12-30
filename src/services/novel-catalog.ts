@@ -192,6 +192,30 @@ export async function syncNovel(sourceId: string, novelId: string): Promise<Nove
 
   await repointLocalState(sourceId, novelId, canonicalId, metadata);
 
+  // Providers can reorder chapters (archive feeds are newest-first, reversed on
+  // sync). Keep the saved chapter cursor aligned with its new position.
+  const savedProgress = await progressRepository.get(sourceId, canonicalId);
+  if (savedProgress?.chapterId) {
+    const currentChapter = metadata.find((chapter) => chapter.id === savedProgress.chapterId);
+    if (
+      currentChapter &&
+      (savedProgress.pageIndex !== currentChapter.position ||
+        savedProgress.pageCount !== metadata.length)
+    ) {
+      await progressRepository.save({
+        sourceId: savedProgress.sourceId,
+        storyId: savedProgress.storyId,
+        pageIndex: currentChapter.position,
+        chapterId: savedProgress.chapterId,
+        paragraphIndex: savedProgress.paragraphIndex,
+        charOffset: savedProgress.charOffset,
+        pageCount: metadata.length,
+        scrollPct: savedProgress.scrollPct,
+        readPages: savedProgress.readPages,
+      });
+    }
+  }
+
   // Chapters seen for the first time are the novel's updates.
   const known = new Set(
     (await chapterRepository.listMetadata(sourceId, canonicalId)).map((chapter) => chapter.id),

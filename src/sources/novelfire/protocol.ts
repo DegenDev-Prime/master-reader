@@ -57,13 +57,28 @@ const REDIRECT_PATTERNS = [
   /location\.href\s*=\s*["']([^"']+)["']/i,
 ];
 
-/** Extracts the absolute mirror URL from a chapter redirect page. */
+function allowedMirrorUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:') return null;
+    if (url.username || url.password || url.port) return null;
+    if (url.hostname !== 'novelphoenix.com' && url.hostname !== 'www.novelphoenix.com') {
+      return null;
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** Extracts an absolute redirect URL only when it points at Novel Phoenix over HTTPS. */
 export function chapterRedirectTarget(html: string): string | null {
   for (const pattern of REDIRECT_PATTERNS) {
     const match = html.match(pattern);
     if (!match?.[1]) continue;
     const target = match[1].replace(/\\\//g, '/').replace(/\\u002f/gi, '/');
-    if (/^https?:\/\//i.test(target)) return target;
+    const allowed = allowedMirrorUrl(target);
+    if (allowed) return allowed;
   }
   return null;
 }

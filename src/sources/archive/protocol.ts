@@ -91,10 +91,24 @@ export function archiveStoryId(service: string, creatorId: string): string {
   return `${service}:${creatorId}`;
 }
 
+const ARCHIVE_SERVICE_PATTERN = /^[a-z0-9][a-z0-9-]*$/i;
+
+function isSafePathSegment(value: string): boolean {
+  return value.length > 0 && value !== '.' && value !== '..' && !/[\\/]/.test(value);
+}
+
+function pathSegment(value: string): string {
+  if (!isSafePathSegment(value)) throw new Error('Invalid archive identifier.');
+  return encodeURIComponent(value);
+}
+
 export function parseArchiveStoryId(id: string): { service: string; creatorId: string } | null {
   const index = id.indexOf(':');
   if (index <= 0 || index === id.length - 1) return null;
-  return { service: id.slice(0, index), creatorId: id.slice(index + 1) };
+  const service = id.slice(0, index);
+  const creatorId = id.slice(index + 1);
+  if (!ARCHIVE_SERVICE_PATTERN.test(service) || !isSafePathSegment(creatorId)) return null;
+  return { service, creatorId };
 }
 
 export function recentPostsQuery(offset: number, query?: string): Record<string, string | number> {
@@ -102,19 +116,23 @@ export function recentPostsQuery(offset: number, query?: string): Record<string,
 }
 
 export function creatorPostsPath(service: string, creatorId: string, suffix: string): string {
-  return `/${service}/user/${creatorId}${suffix}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `/${pathSegment(service)}/user/${pathSegment(creatorId)}${suffix}`;
 }
 
 export function creatorProfilePath(service: string, creatorId: string): string {
-  return `/${service}/user/${creatorId}/profile`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `/${pathSegment(service)}/user/${pathSegment(creatorId)}/profile`;
 }
 
 export function postPath(service: string, creatorId: string, postId: string): string {
-  return `/${service}/user/${creatorId}/post/${postId}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `/${pathSegment(service)}/user/${pathSegment(creatorId)}/post/${pathSegment(postId)}`;
 }
 
 export function creatorUrl(siteBase: string, service: string, creatorId: string): string {
-  return `${siteBase}/artists/${service}/${creatorId}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `${siteBase}/artists/${pathSegment(service)}/${pathSegment(creatorId)}`;
 }
 
 export function postUrl(
@@ -123,11 +141,13 @@ export function postUrl(
   creatorId: string,
   postId: string,
 ): string {
-  return `${siteBase}/${service}/${creatorId}/post/${postId}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `${siteBase}/${pathSegment(service)}/${pathSegment(creatorId)}/post/${pathSegment(postId)}`;
 }
 
 export function avatarUrl(siteBase: string, service: string, creatorId: string): string {
-  return `${siteBase}/icons/${service}/${creatorId}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `${siteBase}/icons/${pathSegment(service)}/${pathSegment(creatorId)}`;
 }
 
 export function thumbnailUrl(
@@ -393,6 +413,14 @@ export function postSubtitle(post: ArchivePost): string | null {
  * The reader renders HTML blocks, so images become plain `<img>` tags pointing
  * at the archive's thumbnail host.
  */
+function escapeHtmlAttribute(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export function postHtml(
   post: Pick<ArchivePost, 'content' | 'file' | 'attachments'>,
   thumbnailBase: string | null,
@@ -407,8 +435,8 @@ export function postHtml(
   for (const image of images) {
     const url = thumbnailUrl(thumbnailBase, image.path);
     if (!url) continue;
-    const alt = image.name ? ` alt="${image.name.replace(/"/g, '')}"` : '';
-    parts.push(`<figure><img src="${url}"${alt}/></figure>`);
+    const alt = image.name ? ` alt="${escapeHtmlAttribute(image.name)}"` : '';
+    parts.push(`<figure><img src="${escapeHtmlAttribute(url)}"${alt}/></figure>`);
   }
 
   return parts.join('');

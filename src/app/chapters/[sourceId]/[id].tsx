@@ -202,7 +202,7 @@ export default function ChaptersScreen() {
 
   const activeGroup = useMemo(
     () =>
-      sortPref.mode === 'series' && activeSeries
+      sortPref.mode === 'series' && activeSeries && seriesGroups.length > 1
         ? (seriesGroups.find((group) => group.key === activeSeries) ?? null)
         : null,
     [sortPref.mode, activeSeries, seriesGroups],
@@ -362,9 +362,11 @@ export default function ChaptersScreen() {
     setFilter('all');
     setSearch('');
     if (sortPref.mode === 'series') {
-      const group = groupChaptersBySeries(chapters, sortPref.direction).find((item) =>
-        item.chapters.some((chapter) => chapter.id === target.id),
-      );
+      const groups = groupChaptersBySeries(chapters, sortPref.direction);
+      const group =
+        groups.length > 1
+          ? groups.find((item) => item.chapters.some((chapter) => chapter.id === target.id))
+          : null;
       setActiveSeries(group?.key ?? null);
     }
     const targetId = target.id;
@@ -702,7 +704,15 @@ export default function ChaptersScreen() {
         options={[
           { value: 'read', label: t('chapters.markRead'), icon: 'checkmark-outline' },
           { value: 'unread', label: t('chapters.markUnread'), icon: 'ellipse-outline' },
-          { value: 'through', label: t('chapters.markThrough'), icon: 'checkmark-done-outline' },
+          ...(sortPref.mode === 'provider'
+            ? [
+                {
+                  value: 'through' as const,
+                  label: t('chapters.markThrough'),
+                  icon: 'checkmark-done-outline' as const,
+                },
+              ]
+            : []),
           { value: 'download', label: t('chapters.downloadChapter'), icon: 'download-outline' },
           ...(selected?.hasContent
             ? [

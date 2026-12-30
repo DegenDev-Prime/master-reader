@@ -74,6 +74,9 @@ describe('archive creator ids', () => {
     expect(parseArchiveStoryId('30500811')).toBeNull();
     expect(parseArchiveStoryId(':30500811')).toBeNull();
     expect(parseArchiveStoryId('patreon:')).toBeNull();
+    expect(parseArchiveStoryId('patreon:..')).toBeNull();
+    expect(parseArchiveStoryId('patreon:a/b')).toBeNull();
+    expect(parseArchiveStoryId('../patreon:1')).toBeNull();
   });
 
   it('uses the archive page size for listings', () => {
@@ -86,6 +89,14 @@ describe('archive paths', () => {
     expect(creatorPostsPath('patreon', '1', '/posts')).toBe('/patreon/user/1/posts');
     expect(creatorProfilePath('patreon', '1')).toBe('/patreon/user/1/profile');
     expect(postPath('patreon', '1', '2')).toBe('/patreon/user/1/post/2');
+  });
+
+  it('encodes path segments and rejects traversal values', () => {
+    expect(postPath('patreon', 'a b', 'c d')).toBe('/patreon/user/a%20b/post/c%20d');
+    expect(() => postPath('..', '1', '2')).toThrow('Invalid archive service.');
+    expect(() => postPath('patreon', '..', '2')).toThrow('Invalid archive identifier.');
+    expect(() => postPath('patreon', '1', '..')).toThrow('Invalid archive identifier.');
+    expect(() => creatorPostsPath('patreon', '../x', '/posts')).toThrow();
   });
 
   it('builds site urls', () => {
@@ -328,8 +339,17 @@ describe('archive post content', () => {
       '<img src="https://img.example.test/data/b2/88/page.jpg" alt="page.jpg"/>',
     );
     expect(html).toContain(
-      '<img src="https://img.example.test/data/8f/cf/page2.jpg" alt="a quote.jpg"/>',
+      '<img src="https://img.example.test/data/8f/cf/page2.jpg" alt="a &quot;quote&quot;.jpg"/>',
     );
+    const escaped = postHtml(
+      {
+        content: null,
+        file: { name: '<img onerror="x">&.jpg', path: '/b2/88/page.jpg', previewOnly: false },
+        attachments: [],
+      },
+      'https://img.example.test',
+    );
+    expect(escaped).toContain('alt="&lt;img onerror=&quot;x&quot;&gt;&amp;.jpg"');
   });
 
   it('omits images when the archive has no thumbnail host', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { defaultSettings, mergeSettings } from './settings';
+import { defaultSettings, mergeSettings, pickAppSettings } from './settings';
 
 describe('mergeSettings', () => {
   it('returns defaults for empty input', () => {
@@ -41,5 +41,30 @@ describe('mergeSettings', () => {
   it('does not mutate the shared defaults', () => {
     mergeSettings({ reader: { fontSize: 24 } });
     expect(defaultSettings.reader.fontSize).toBe(18);
+  });
+
+  it('keeps defaults when stored values have the wrong type', () => {
+    const merged = mergeSettings({
+      offlineMode: 'yes',
+      chapterSortPreferences: null,
+      reader: { fontSize: 'huge', theme: 'neon' },
+      backup: { levels: ['meta', 'bogus'] },
+    });
+    expect(merged.offlineMode).toBe(defaultSettings.offlineMode);
+    expect(merged.chapterSortPreferences).toEqual({});
+    expect(merged.reader.fontSize).toBe(defaultSettings.reader.fontSize);
+    expect(merged.reader.theme).toBe(defaultSettings.reader.theme);
+    expect(merged.backup.levels).toEqual(defaultSettings.backup.levels);
+  });
+
+  it('drops cached updater state and unknown keys from backups', () => {
+    expect(
+      pickAppSettings({
+        theme: 'dark',
+        app_update_cached_release: { version: '999.0.0' },
+        app_update_last_checked_at: 1,
+        __proto__: { polluted: true },
+      }),
+    ).toEqual({ theme: 'dark' });
   });
 });

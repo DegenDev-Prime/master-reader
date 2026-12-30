@@ -192,19 +192,16 @@ describe('NovelFireSource', () => {
     expect(content).toContain('frail-looking young man');
   });
 
-  it('follows the mirror interstitial to the mirror domain', async () => {
+  it('follows the mirror interstitial to the allowed mirror host', async () => {
     const interstitial =
       '<html><head><title>Loading...</title></head><body>' +
-      '<script>window.location.href = "https:\\/\\/mirror.example\\/novel\\/shadow-slave\\/chapter-1";</script>' +
+      '<script>window.location.href = "https:\\/\\/novelphoenix.com\\/novel\\/shadow-slave\\/chapter-1";</script>' +
       '</body></html>';
-    let mirrorCalls = 0;
+    let calls = 0;
     const fetchImpl: FetchLike = async (url) => {
-      if (url.includes('mirror.example')) {
-        mirrorCalls += 1;
-        return new Response(chapter(), { status: 200, headers: { 'content-type': 'text/html' } });
-      }
       if (url.includes('novelphoenix.com')) {
-        return new Response(interstitial, {
+        calls += 1;
+        return new Response(calls === 1 ? interstitial : chapter(), {
           status: 200,
           headers: { 'content-type': 'text/html' },
         });
@@ -214,23 +211,20 @@ describe('NovelFireSource', () => {
     const { source } = createSource(fetchImpl);
 
     const content = await source.getChapterContent('shadow-slave', '1');
-    expect(mirrorCalls).toBe(1);
+    expect(calls).toBe(2);
     expect(content).toContain('frail-looking young man');
   });
 
-  it('follows a redirect page served through another mirror host', async () => {
+  it('follows a redirect page with a query string on the allowed mirror host', async () => {
     const interstitial =
       '<html><head><title>Loading...</title></head><body>' +
-      '<script>setTimeout(() => { window.location.href = "https:\\/\\/mirror.example\\/novel\\/shadow-slave\\/chapter-1?noti=1"; }, 5);</script>' +
+      '<script>setTimeout(() => { window.location.href = "https:\\/\\/novelphoenix.com\\/novel\\/shadow-slave\\/chapter-1?noti=1"; }, 5);</script>' +
       '</body></html>';
-    let mirrorCalls = 0;
+    let calls = 0;
     const fetchImpl: FetchLike = async (url) => {
-      if (url.includes('mirror.example')) {
-        mirrorCalls += 1;
-        return new Response(chapter(), { status: 200, headers: { 'content-type': 'text/html' } });
-      }
       if (url.includes('novelphoenix.com')) {
-        return new Response(interstitial, {
+        calls += 1;
+        return new Response(calls === 1 ? interstitial : chapter(), {
           status: 200,
           headers: { 'content-type': 'text/html' },
         });
@@ -240,7 +234,31 @@ describe('NovelFireSource', () => {
     const { source } = createSource(fetchImpl);
 
     const content = await source.getChapterContent('shadow-slave', '1');
-    expect(mirrorCalls).toBe(1);
+    expect(calls).toBe(2);
+    expect(content).toContain('frail-looking young man');
+  });
+
+  it('falls back to the canonical mirror path for third-party redirect targets', async () => {
+    const interstitial =
+      '<html><head><title>Loading...</title></head><body>' +
+      '<script>window.location.href = "https:\\/\\/evil.example\\/novel\\/shadow-slave\\/chapter-1";</script>' +
+      '</body></html>';
+    const seen: string[] = [];
+    const fetchImpl: FetchLike = async (url) => {
+      seen.push(url);
+      if (seen.length === 1) {
+        return new Response(interstitial, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      }
+      return new Response(chapter(), { status: 200, headers: { 'content-type': 'text/html' } });
+    };
+    const { source } = createSource(fetchImpl);
+
+    const content = await source.getChapterContent('shadow-slave', '1');
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe('https://novelphoenix.com/novel/shadow-slave/chapter-1');
     expect(content).toContain('frail-looking young man');
   });
 

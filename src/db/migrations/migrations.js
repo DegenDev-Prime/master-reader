@@ -9,6 +9,7 @@ import m0004 from './0004_uneven_blackheart.sql';
 import m0005 from './0005_large_prodigy.sql';
 import m0006 from './0006_curved_moon_knight.sql';
 import m0007 from './0007_old_tana_nile.sql';
+import m0008 from './0008_melted_mariko_yashida.sql';
 
   export default {
     journal,
@@ -20,7 +21,8 @@ m0003,
 m0004,
 m0005,
 m0006,
-m0007
+m0007,
+m0008
     }
   }
   

@@ -4,6 +4,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
 import {
+  annotationsRepository,
   downloadsRepository,
   historyRepository,
   libraryRepository,
@@ -69,17 +70,27 @@ export async function createBackupData(
   const wantStories = selected.has('stories');
   const wantDownloads = selected.has('downloads');
 
-  const [library, progress, history, settings, sources, downloads, narration, narrationBookmarks] =
-    await Promise.all([
-      wantMeta ? libraryRepository.listEntries() : Promise.resolve([]),
-      wantMeta ? progressRepository.listAll() : Promise.resolve([]),
-      wantHistory ? historyRepository.listAll() : Promise.resolve([]),
-      wantMeta ? settingsRepository.getAll() : Promise.resolve({}),
-      wantMeta ? sourcesRepository.list() : Promise.resolve([]),
-      wantDownloads ? downloadsRepository.list() : Promise.resolve([]),
-      wantMeta ? narrationRepository.listAll() : Promise.resolve([]),
-      wantMeta ? narrationBookmarksRepository.listAll() : Promise.resolve([]),
-    ]);
+  const [
+    library,
+    progress,
+    history,
+    settings,
+    sources,
+    downloads,
+    narration,
+    narrationBookmarks,
+    annotations,
+  ] = await Promise.all([
+    wantMeta ? libraryRepository.listEntries() : Promise.resolve([]),
+    wantMeta ? progressRepository.listAll() : Promise.resolve([]),
+    wantHistory ? historyRepository.listAll() : Promise.resolve([]),
+    wantMeta ? settingsRepository.getAll() : Promise.resolve({}),
+    wantMeta ? sourcesRepository.list() : Promise.resolve([]),
+    wantDownloads ? downloadsRepository.list() : Promise.resolve([]),
+    wantMeta ? narrationRepository.listAll() : Promise.resolve([]),
+    wantMeta ? narrationBookmarksRepository.listAll() : Promise.resolve([]),
+    wantMeta ? annotationsRepository.listAll() : Promise.resolve([]),
+  ]);
 
   const keys = new Set<string>();
   if (wantMeta) {
@@ -114,6 +125,7 @@ export async function createBackupData(
     downloads,
     narration,
     narrationBookmarks,
+    annotations,
     settings: pickAppSettings(settings),
     sources: sources as unknown as Record<string, unknown>[],
   };
@@ -274,6 +286,7 @@ export async function restoreBackup(
     await historyRepository.clear();
     await narrationRepository.clear();
     await narrationBookmarksRepository.clear();
+    await annotationsRepository.clear();
   }
 
   for (const entry of envelope.data.library) {
@@ -320,6 +333,11 @@ export async function restoreBackup(
 
   for (const bookmark of envelope.data.narrationBookmarks) {
     await narrationBookmarksRepository.upsert(bookmark);
+    counts.imported += 1;
+  }
+
+  for (const annotation of envelope.data.annotations) {
+    await annotationsRepository.upsert(annotation);
     counts.imported += 1;
   }
 

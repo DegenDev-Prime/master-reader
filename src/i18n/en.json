@@ -256,7 +256,30 @@
     "position": "{{current}} / {{total}} · {{percent}}%",
     "chapterFallback": "Chapter {{number}}",
     "closeChrome": "Hide reader controls",
-    "image": "Chapter illustration"
+    "image": "Chapter illustration",
+    "themeEink": "E-ink",
+    "autoScroll": "Auto-scroll",
+    "autoScrollLabel": "Auto-scroll speed",
+    "autoScrollOn": "Auto-scroll on",
+    "autoScrollOff": "Auto-scroll off",
+    "continuousReading": "Continuous reading",
+    "continuousReadingDescription": "Load the next chapter automatically at the end of one",
+    "annotate": "Annotate",
+    "annotationNote": "Note",
+    "annotationNotePlaceholder": "Add a note (optional)",
+    "annotationSave": "Save annotation",
+    "annotationRemove": "Remove annotation",
+    "annotations": "Annotations",
+    "annotationsEmptyTitle": "No annotations yet",
+    "annotationsEmptyMessage": "Long-press a paragraph while reading to highlight it and add a note.",
+    "annotationColor": {
+      "yellow": "Yellow",
+      "pink": "Pink",
+      "blue": "Blue",
+      "green": "Green"
+    },
+    "chapterFallbackUnknown": "Chapter",
+    "annotationNoNote": "Highlight only"
   },
   "import": {
     "title": "Add novel",
@@ -449,7 +472,8 @@
       "light": "Light",
       "sepia": "Sepia",
       "dark": "Dark",
-      "black": "Black"
+      "black": "Black",
+      "eink": "E-ink"
     },
     "font": {
       "system": "System",
@@ -517,7 +541,9 @@
     "narrationCache": "Narration audio",
     "narrationCacheDescription": "{{size}} of synthesized speech, regenerated when needed",
     "clearNarrationCacheTitle": "Delete narration audio?",
-    "clearNarrationCacheMessage": "The audio is rebuilt the next time it is spoken. Nothing you downloaded is removed."
+    "clearNarrationCacheMessage": "The audio is rebuilt the next time it is spoken. Nothing you downloaded is removed.",
+    "volumeKeys": "Volume keys turn pages",
+    "volumeKeysDescription": "Volume up/down go to the previous/next chapter"
   },
   "backup": {
     "doneTitle": "Backup",

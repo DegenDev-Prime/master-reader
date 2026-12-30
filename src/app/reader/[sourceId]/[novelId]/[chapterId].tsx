@@ -19,11 +19,17 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { t } from '@/i18n';
+import { AnnotationSheet } from '@/components/reader/annotation-sheet';
 import { AudioNavbar } from '@/components/reader/audio-navbar';
 import { ChapterBody } from '@/components/reader/chapter-body';
 import { DisplaySheet } from '@/components/reader/display-sheet';
 import { ReaderChrome } from '@/components/reader/reader-chrome';
 import { OptionSheet } from '@/components/ui/option-sheet';
+import {
+  annotationsRepository,
+  type Annotation,
+  type AnnotationColor,
+} from '@/db/repositories/annotations';
 import {
   chapterReadsRepository,
   chapterRepository,
@@ -37,6 +43,7 @@ import type { Novel } from '@/models/novel';
 import type { ReaderSettings } from '@/services/settings';
 import { downloadChapterRange } from '@/services/chapter-downloads';
 import { getChapterHtml, syncNovel } from '@/services/novel-catalog';
+import { getVolumeKeysModule } from '@/services/volume-keys-native';
 
 import { chunkPages } from '@/narration/chunker';
 import { prepareAudio } from '@/services/audio-session';
@@ -45,6 +52,7 @@ import { chapterDisplayTitle } from '@/sources/content/chapter-title';
 import { chapterText } from '@/sources/content/chapter-text';
 import { shouldFollowAudioChapter } from '@/navigation/audio-follow';
 import { useBackToParent, useOpenTarget } from '@/navigation/use-parent-back';
+import { annotationColorMap } from '@/utils/annotations';
 
 import { useAudioStore } from '@/stores/audio';
 import { useSettingsStore } from '@/stores/settings';
@@ -61,6 +69,9 @@ export default function ReaderScreen() {
   const reader = useSettingsStore((state) => state.settings.reader);
   const setSetting = useSettingsStore((state) => state.setSetting);
   const offlineMode = useSettingsStore((state) => state.settings.offlineMode);
+  const navigateWithVolumeRocker = useSettingsStore(
+    (state) => state.settings.navigateWithVolumeRocker,
+  );
   const palette = readerPalettes[reader.theme];
   const insets = useSafeAreaInsets();
 
@@ -85,6 +96,8 @@ export default function ReaderScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [annotationTarget, setAnnotationTarget] = useState<number | null>(null);
 
   const chapterRef = useRef<ChapterListItem | null>(null);
   const chaptersRef = useRef<ChapterListItem[]>([]);
@@ -239,11 +252,73 @@ export default function ReaderScreen() {
     };
   }, [chapterId, novelId, offlineMode, reloadKey, saveProgress, sourceId]);
 
-  const onProgress = useCallback((next: { pct: number; blockIndex: number }) => {
-    progressRef.current = next;
+  const onProgress = useCallback((progress: { pct: number; blockIndex: number }) => {
+    progressRef.current = progress;
     dirtyRef.current = true;
-    setPct(next.pct);
+    setPct(progress.pct);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!sourceId || !novelId || !chapterId) return;
+    void annotationsRepository
+      .listForChapter(sourceId, novelId, chapterId)
+      .then((rows) => {
+        if (!cancelled) setAnnotations(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [chapterId, novelId, sourceId]);
+
+  const onBlockLongPress = useCallback((blockIndex: number) => {
+    setAnnotationTarget(blockIndex);
+  }, []);
+
+  const closeAnnotationSheet = useCallback(() => setAnnotationTarget(null), []);
+
+  const targetAnnotation = useMemo(
+    () =>
+      annotationTarget == null
+        ? null
+        : (annotations.find((row) => row.paragraphIndex === annotationTarget) ?? null),
+    [annotationTarget, annotations],
+  );
+
+  const saveAnnotation = useCallback(
+    async (color: AnnotationColor, note: string | null) => {
+      if (annotationTarget == null || !sourceId || !novelId || !chapterId) return;
+      const paragraphIndex = annotationTarget;
+      setAnnotationTarget(null);
+      try {
+        await annotationsRepository.save({
+          sourceId,
+          novelId,
+          chapterId,
+          paragraphIndex,
+          color,
+          note,
+        });
+        setAnnotations(await annotationsRepository.listForChapter(sourceId, novelId, chapterId));
+      } catch {
+        Alert.alert(t('reader.errorTitle'), t('reader.errorMessage'));
+      }
+    },
+    [annotationTarget, chapterId, novelId, sourceId],
+  );
+
+  const removeAnnotation = useCallback(async () => {
+    if (annotationTarget == null || !sourceId || !novelId || !chapterId) return;
+    const paragraphIndex = annotationTarget;
+    setAnnotationTarget(null);
+    try {
+      await annotationsRepository.remove(sourceId, novelId, chapterId, paragraphIndex);
+      setAnnotations(await annotationsRepository.listForChapter(sourceId, novelId, chapterId));
+    } catch {
+      Alert.alert(t('reader.errorTitle'), t('reader.errorMessage'));
+    }
+  }, [annotationTarget, chapterId, novelId, sourceId]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -279,10 +354,41 @@ export default function ReaderScreen() {
     [novelId, saveProgress, sourceId],
   );
 
+  // Continuous reading: when the scroll position reaches the end of the
+  // chapter, load the next one. The end card still renders, so a failed load
+  // falls back to the manual "Read next" button. A chapter shorter than the
+  // screen has no scroll position, so its end card handles the advance.
+  useEffect(() => {
+    if (!reader.continuousReading || state !== 'ready' || pct < 0.985) return;
+    if (next) goTo(next);
+  }, [goTo, next, pct, reader.continuousReading, state]);
+
+  useEffect(() => {
+    const module = getVolumeKeysModule();
+    if (!module || !navigateWithVolumeRocker || state !== 'ready') return;
+    module.setEnabled(true);
+    const subscription = module.addListener('onVolumeKey', (event) => {
+      if (event.direction === 'up') goTo(previous);
+      else goTo(next);
+    });
+    return () => {
+      subscription.remove();
+      module.setEnabled(false);
+    };
+  }, [goTo, navigateWithVolumeRocker, next, previous, state]);
+
   const chaptersTarget = useMemo(
     () => ({
       pathname: '/chapters/[sourceId]/[id]',
       params: { sourceId, id: novelId },
+    }),
+    [novelId, sourceId],
+  );
+
+  const annotationsTarget = useMemo(
+    () => ({
+      pathname: '/annotations/[sourceId]/[novelId]',
+      params: { sourceId, novelId },
     }),
     [novelId, sourceId],
   );
@@ -293,6 +399,11 @@ export default function ReaderScreen() {
     if (!sourceId || !novelId) return;
     openTarget(chaptersTarget);
   }, [chaptersTarget, novelId, openTarget, sourceId]);
+
+  const openAnnotations = useCallback(() => {
+    if (!sourceId || !novelId) return;
+    openTarget(annotationsTarget);
+  }, [annotationsTarget, novelId, openTarget, sourceId]);
 
   const backToParent = useBackToParent();
 
@@ -375,6 +486,7 @@ export default function ReaderScreen() {
       setMenuOpen(false);
       if (!value) return;
       if (value === 'chapters') openChapters();
+      if (value === 'annotations') openAnnotations();
       if (value === 'download') void downloadChapter();
       if (value === 'read') void markRead();
       if (value === 'unread') void markUnread();
@@ -387,7 +499,16 @@ export default function ReaderScreen() {
         });
       }
     },
-    [downloadChapter, markRead, markUnread, metaTitle, novelUrl, openChapters, title],
+    [
+      downloadChapter,
+      markRead,
+      markUnread,
+      metaTitle,
+      novelUrl,
+      openAnnotations,
+      openChapters,
+      title,
+    ],
   );
 
   const chapterLabel =
@@ -446,6 +567,8 @@ export default function ReaderScreen() {
   const onBlockPress = useCallback(() => {
     setChromeVisible((visible) => !visible);
   }, []);
+
+  const chapterAnnotations = useMemo(() => annotationColorMap(annotations), [annotations]);
 
   if (state === 'loading') {
     return (
@@ -546,8 +669,11 @@ export default function ReaderScreen() {
           chapterDisplayTitle(next?.title) ||
           (next ? t('reader.chapterFallback', { number: next.number ?? next.position + 1 }) : null)
         }
+        annotations={chapterAnnotations}
+        autoScrollActive={reader.autoScroll}
         onProgress={onProgress}
         onBlockPress={onBlockPress}
+        onBlockLongPress={onBlockLongPress}
         onNext={onNextChapter}
         onBackToChapters={openChapters}
         onMarkRead={onMarkReadPress}
@@ -563,6 +689,7 @@ export default function ReaderScreen() {
         percent={pct}
         canPrevious={previous != null}
         canNext={next != null}
+        reduceAnimation={reader.reducePageAnimation}
         onBack={handleBack}
         onMore={() => setMenuOpen(true)}
         onPrevious={() => goTo(previous)}
@@ -582,12 +709,24 @@ export default function ReaderScreen() {
         onClose={() => setDisplayOpen(false)}
       />
 
+      <AnnotationSheet
+        key={annotationTarget ?? 'closed'}
+        visible={annotationTarget != null}
+        palette={palette}
+        color={targetAnnotation?.color ?? null}
+        note={targetAnnotation?.note ?? null}
+        onSave={(color, note) => void saveAnnotation(color, note)}
+        onRemove={() => void removeAnnotation()}
+        onClose={closeAnnotationSheet}
+      />
+
       <OptionSheet
         visible={menuOpen}
         title={chapterTitle}
         value={null}
         options={[
           { value: 'chapters', label: t('reader.chapterList'), icon: 'list' },
+          { value: 'annotations', label: t('reader.annotations'), icon: 'bookmarks-outline' },
           {
             value: 'download',
             label: downloading ? t('download.downloading') : t('reader.downloadChapter'),

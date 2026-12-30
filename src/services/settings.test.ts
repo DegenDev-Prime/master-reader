@@ -43,17 +43,51 @@ describe('mergeSettings', () => {
     expect(defaultSettings.reader.fontSize).toBe(18);
   });
 
+  it('merges the new reader polish settings and validates their values', () => {
+    const merged = mergeSettings({
+      reader: { autoScroll: true, autoScrollSpeed: 7, continuousReading: false, theme: 'eink' },
+    });
+    expect(merged.reader.autoScroll).toBe(true);
+    expect(merged.reader.autoScrollSpeed).toBe(7);
+    expect(merged.reader.continuousReading).toBe(false);
+    expect(merged.reader.theme).toBe('eink');
+  });
+
+  it('drops invalid reader polish values and keeps defaults', () => {
+    const merged = mergeSettings({
+      reader: {
+        autoScroll: 'yes',
+        autoScrollSpeed: 99,
+        continuousReading: null,
+        theme: 'neon',
+      },
+    });
+    expect(merged.reader.autoScroll).toBe(defaultSettings.reader.autoScroll);
+    expect(merged.reader.autoScrollSpeed).toBe(defaultSettings.reader.autoScrollSpeed);
+    expect(merged.reader.continuousReading).toBe(defaultSettings.reader.continuousReading);
+    expect(merged.reader.theme).toBe(defaultSettings.reader.theme);
+  });
+
+  it('restores a legacy reader group without losing the new settings', () => {
+    const merged = mergeSettings({ reader: { fontSize: 20 } });
+    expect(merged.reader.autoScroll).toBe(defaultSettings.reader.autoScroll);
+    expect(merged.reader.autoScrollSpeed).toBe(defaultSettings.reader.autoScrollSpeed);
+    expect(merged.reader.continuousReading).toBe(defaultSettings.reader.continuousReading);
+    expect(merged.reader.reducePageAnimation).toBe(defaultSettings.reader.reducePageAnimation);
+  });
+
   it('keeps defaults when stored values have the wrong type', () => {
     const merged = mergeSettings({
       offlineMode: 'yes',
       chapterSortPreferences: null,
-      reader: { fontSize: 'huge', theme: 'neon' },
+      reader: { fontSize: 'huge', theme: 'neon', autoScrollSpeed: 'fast' },
       backup: { levels: ['meta', 'bogus'] },
     });
     expect(merged.offlineMode).toBe(defaultSettings.offlineMode);
     expect(merged.chapterSortPreferences).toEqual({});
     expect(merged.reader.fontSize).toBe(defaultSettings.reader.fontSize);
     expect(merged.reader.theme).toBe(defaultSettings.reader.theme);
+    expect(merged.reader.autoScrollSpeed).toBe(defaultSettings.reader.autoScrollSpeed);
     expect(merged.backup.levels).toEqual(defaultSettings.backup.levels);
   });
 

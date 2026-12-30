@@ -10,6 +10,7 @@ import type {
   StoryPage,
 } from '@/models/story';
 import type { NarrationBookmark, NarrationProgress } from '@/narration/types';
+import type { Annotation } from '@/db/repositories/annotations';
 import type { BackupLevel } from '@/services/settings';
 
 export const BACKUP_MAGIC = 'masterreader-backup';
@@ -39,6 +40,8 @@ export type BackupData = {
   /** Narration positions and bookmarks, part of the `meta` scope. */
   narration: NarrationProgress[];
   narrationBookmarks: NarrationBookmark[];
+  /** Paragraph highlights and notes, part of the `meta` scope. */
+  annotations: Annotation[];
   settings: Record<string, unknown>;
   sources: Record<string, unknown>[];
 };
@@ -83,6 +86,17 @@ const backupEnvelopeSchema = z.looseObject({
       .nullish(),
     narrationBookmarks: z
       .array(z.looseObject({ id: z.string(), sourceId: z.string(), storyId: z.string() }))
+      .nullish(),
+    annotations: z
+      .array(
+        z.looseObject({
+          id: z.string(),
+          sourceId: z.string(),
+          novelId: z.string(),
+          chapterId: z.string(),
+          paragraphIndex: z.number(),
+        }),
+      )
       .nullish(),
     settings: z.record(z.string(), z.unknown()),
     sources: z.array(z.record(z.string(), z.unknown())).nullish(),
@@ -136,6 +150,7 @@ export function decodeBackup(bytes: Uint8Array): BackupEnvelope {
       downloads: (result.data.data.downloads ?? []) as Download[],
       narration: (result.data.data.narration ?? []) as NarrationProgress[],
       narrationBookmarks: (result.data.data.narrationBookmarks ?? []) as NarrationBookmark[],
+      annotations: (result.data.data.annotations ?? []) as Annotation[],
       settings: result.data.data.settings,
       sources: (result.data.data.sources ?? []) as Record<string, unknown>[],
     },

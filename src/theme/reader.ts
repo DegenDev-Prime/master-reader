@@ -1,4 +1,6 @@
 import type { ReaderFontFamily, ReaderThemeName } from '@/services/settings';
+import type { AnnotationColor } from '@/db/repositories/annotations';
+import { withAlpha } from '@/utils/color';
 
 export type ReaderPalette = {
   background: string;
@@ -42,6 +44,15 @@ export const readerPalettes: Record<ReaderThemeName, ReaderPalette> = {
     surface: '#0D0D0D',
     link: '#8AB4F8',
   },
+  /** High-contrast greyscale for e-ink screens; no grey antialiasing fuzz. */
+  eink: {
+    background: '#FFFFFF',
+    text: '#000000',
+    muted: '#444444',
+    border: '#000000',
+    surface: '#FFFFFF',
+    link: '#000000',
+  },
 };
 
 /**
@@ -53,3 +64,16 @@ export const readerFontFamilies: Record<ReaderFontFamily, string | undefined> = 
   serif: 'serif',
   opendyslexic: 'OpenDyslexic',
 };
+
+/** Highlight base colours; dimmed per theme by `annotationColor`. */
+export const ANNOTATION_BASE_COLORS: Record<AnnotationColor, string> = {
+  yellow: '#FFE066',
+  pink: '#FFA8C9',
+  blue: '#A8D5FF',
+  green: '#A8E6A1',
+};
+
+/** Highlight background for an annotation colour, dimmed on dark reader themes. */
+export function annotationColor(color: AnnotationColor, dark: boolean): string {
+  return withAlpha(ANNOTATION_BASE_COLORS[color], dark ? 0.28 : 0.55);
+}

@@ -336,6 +336,32 @@ export const sourceHealth = sqliteTable(
   (t) => [primaryKey({ columns: [t.sourceId, t.operation] })],
 );
 
+/** User paragraph highlights and notes. One annotation per paragraph. */
+export const annotations = sqliteTable(
+  'annotations',
+  {
+    id: text('id').primaryKey(),
+    sourceId: text('source_id').notNull(),
+    novelId: text('novel_id').notNull(),
+    chapterId: text('chapter_id').notNull(),
+    paragraphIndex: integer('paragraph_index').notNull(),
+    color: text('color').notNull().default('yellow'),
+    note: text('note'),
+    createdAt: integer('created_at').notNull().default(unixNow),
+    updatedAt: integer('updated_at').notNull().default(unixNow),
+  },
+  (t) => [
+    index('annotations_chapter_idx').on(t.sourceId, t.novelId, t.chapterId),
+    index('annotations_novel_idx').on(t.sourceId, t.novelId),
+    uniqueIndex('annotations_paragraph_unique_idx').on(
+      t.sourceId,
+      t.novelId,
+      t.chapterId,
+      t.paragraphIndex,
+    ),
+  ],
+);
+
 /** Newly discovered chapters. Backs the Updates feed. */
 export const storyUpdates = sqliteTable(
   'story_updates',

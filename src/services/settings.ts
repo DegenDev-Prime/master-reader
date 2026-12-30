@@ -4,7 +4,7 @@ import type { ThemePreference } from '@/theme/palettes';
 import { normalizeChapterSortPreference, type ChapterSortPreference } from '@/utils/chapter-order';
 
 export type ReaderFontFamily = 'system' | 'serif' | 'opendyslexic';
-export type ReaderThemeName = 'light' | 'sepia' | 'dark' | 'black';
+export type ReaderThemeName = 'light' | 'sepia' | 'dark' | 'black' | 'eink';
 export type ReaderPagination = 'horizontal' | 'vertical';
 
 /**
@@ -38,6 +38,12 @@ export type ReaderSettings = {
   pagination: ReaderPagination;
   /** E-ink support: no page-turn motion when enabled. */
   reducePageAnimation: boolean;
+  /** Timed continuous scrolling while the reader is untouched. */
+  autoScroll: boolean;
+  /** 1 (slowest) to 10 (fastest). */
+  autoScrollSpeed: number;
+  /** Advance to the next chapter at the bottom instead of stopping. */
+  continuousReading: boolean;
 };
 
 export type LibraryView = 'grid' | 'list';
@@ -87,6 +93,9 @@ export const defaultReaderSettings: ReaderSettings = {
   theme: 'light',
   pagination: 'horizontal',
   reducePageAnimation: false,
+  autoScroll: false,
+  autoScrollSpeed: 5,
+  continuousReading: true,
 };
 
 export const defaultNarrationSettings: NarrationSettings = {
@@ -135,9 +144,12 @@ const readerPatchSchema = z
     lineHeight: z.number().finite(),
     marginHorizontal: z.number().finite(),
     textAlign: z.enum(['left', 'justify']),
-    theme: z.enum(['light', 'sepia', 'dark', 'black']),
+    theme: z.enum(['light', 'sepia', 'dark', 'black', 'eink']),
     pagination: z.enum(['horizontal', 'vertical']),
     reducePageAnimation: z.boolean(),
+    autoScroll: z.boolean(),
+    autoScrollSpeed: z.number().int().min(1).max(10),
+    continuousReading: z.boolean(),
   })
   .partial();
 

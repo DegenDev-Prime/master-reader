@@ -1,24 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 
+import { db as testDb } from '@/db/client';
 import * as schema from '@/db/schema';
+import { chapterRepository } from './chapters';
 
 // Mock @/db/client with an in-memory better-sqlite3 database so the
 // repository (which imports db from @/db/client) can be tested in Node.
-vi.mock('@/db/client', () => {
-  const Database = require('better-sqlite3');
-  const { drizzle } = require('drizzle-orm/better-sqlite3');
-  const { migrate } = require('drizzle-orm/better-sqlite3/migrator');
+vi.mock('@/db/client', async () => {
+  const [{ default: Database }, { drizzle }, { migrate }, schemaModule] = await Promise.all([
+    import('better-sqlite3'),
+    import('drizzle-orm/better-sqlite3'),
+    import('drizzle-orm/better-sqlite3/migrator'),
+    import('@/db/schema'),
+  ]);
   const sqlite = new Database(':memory:');
-  const db = drizzle(sqlite, { schema });
+  const db = drizzle(sqlite, { schema: schemaModule });
   migrate(db, { migrationsFolder: 'src/db/migrations' });
   return { db };
 });
-
-// Import after vi.mock so the mocked client is used.
-// eslint-disable-next-line import/first
-import { db as testDb } from '@/db/client';
-import { chapterRepository } from './chapters';
 
 beforeEach(() => {
   testDb.delete(schema.chapters).run();

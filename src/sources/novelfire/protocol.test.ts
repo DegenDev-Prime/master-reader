@@ -3,16 +3,25 @@ import { describe, expect, it } from 'vitest';
 import {
   authorPath,
   authorUrl,
+  bookPath,
   chapterIdFromNumber,
   chapterNumberFromId,
+  chapterPath,
   chapterRedirectTarget,
+  chaptersPath,
   isChapterInterstitial,
 } from './protocol';
 
 describe('novelfire protocol', () => {
   it('builds author profile paths and urls', () => {
     expect(authorPath('guiltythree')).toBe('/author/guiltythree');
-    expect(authorUrl('guiltythree')).toBe('https://novelfire.net/author/guiltythree');
+    expect(authorUrl('guiltythree')).toBe('https://novelphoenix.com/author/guiltythree');
+  });
+
+  it('builds Novel Phoenix novel and chapter paths', () => {
+    expect(bookPath('shadow-slave')).toBe('/novel/shadow-slave');
+    expect(chaptersPath('shadow-slave', 2)).toBe('/novel/shadow-slave/chapters?page=2');
+    expect(chapterPath('shadow-slave', 7)).toBe('/novel/shadow-slave/chapter-7');
   });
   it('maps numeric chapter ids', () => {
     expect(chapterIdFromNumber(12)).toBe('12');

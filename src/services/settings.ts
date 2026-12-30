@@ -1,4 +1,5 @@
 import type { ThemePreference } from '@/theme/palettes';
+import { normalizeChapterSortPreference, type ChapterSortPreference } from '@/utils/chapter-order';
 
 export type ReaderFontFamily = 'system' | 'serif' | 'opendyslexic';
 export type ReaderThemeName = 'light' | 'sepia' | 'dark' | 'black';
@@ -68,6 +69,8 @@ export type AppSettings = {
   enableImmersiveReading: boolean;
   /** Grid vs list presentation of the Library shelf. */
   defaultLibraryView: LibraryView;
+  /** Per-story chapter sort choices, keyed by `sourceId:novelId`. */
+  chapterSortPreferences: Record<string, ChapterSortPreference>;
   reader: ReaderSettings;
   narration: NarrationSettings;
   backup: BackupSettings;
@@ -117,6 +120,7 @@ export const defaultSettings: AppSettings = {
   navigateWithVolumeRocker: false,
   enableImmersiveReading: true,
   defaultLibraryView: 'list',
+  chapterSortPreferences: {},
   reader: defaultReaderSettings,
   narration: defaultNarrationSettings,
   backup: defaultBackupSettings,
@@ -134,6 +138,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function mergeSettings(stored: Record<string, unknown> | null | undefined): AppSettings {
   const result: AppSettings = {
     ...defaultSettings,
+    chapterSortPreferences: {},
     reader: { ...defaultReaderSettings },
     narration: { ...defaultNarrationSettings },
     backup: { ...defaultBackupSettings },
@@ -156,6 +161,13 @@ export function mergeSettings(stored: Record<string, unknown> | null | undefined
       result.backup = { ...result.backup, ...(value as Partial<BackupSettings>) };
     } else if (key === 'narration' && isRecord(value)) {
       result.narration = { ...result.narration, ...(value as Partial<NarrationSettings>) };
+    } else if (key === 'chapterSortPreferences' && isRecord(value)) {
+      const prefs: Record<string, ChapterSortPreference> = {};
+      for (const [storyKey, raw] of Object.entries(value)) {
+        const pref = normalizeChapterSortPreference(raw);
+        if (pref) prefs[storyKey] = pref;
+      }
+      result.chapterSortPreferences = prefs;
     } else {
       assign(key, value as AppSettings[typeof key]);
     }

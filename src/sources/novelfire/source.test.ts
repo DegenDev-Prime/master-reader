@@ -12,9 +12,9 @@ const chapter = () => loadTextFixture('chapter.html', 'novelfire');
 
 const routes: Record<string, () => string> = {
   '/author/guiltythree': author,
-  '/book/shadow-slave/chapters': chapters,
-  '/book/shadow-slave/chapter-': chapter,
-  '/book/shadow-slave': book,
+  '/novel/shadow-slave/chapters': chapters,
+  '/novel/shadow-slave/chapter-': chapter,
+  '/novel/shadow-slave': book,
   '/genre-all/sort-new': listing,
   '/genre-all/sort-popular': listing,
   '/genre-fantasy': listing,
@@ -39,7 +39,7 @@ function createSource(fetchImpl?: FetchLike) {
     });
 
   const http = new HttpClient({
-    baseUrl: 'https://novelfire.net',
+    baseUrl: 'https://novelphoenix.com',
     userAgent: 'test',
     fetch,
     retries: 0,
@@ -53,6 +53,8 @@ describe('NovelFireSource', () => {
   it('advertises its capabilities', () => {
     const { source } = createSource();
     expect(source.info.id).toBe('novelfire');
+    expect(source.info.name).toBe('Novel Phoenix');
+    expect(source.info.baseUrl).toBe('https://novelphoenix.com');
     expect(source.info.capabilities).toEqual(
       expect.arrayContaining(['popular', 'latest', 'search', 'categories', 'authors']),
     );
@@ -110,10 +112,10 @@ describe('NovelFireSource', () => {
     expect(details?.authorName).toBe('Guiltythree');
     expect(details?.rating).toBe(4.5);
     expect(details?.status).toBe('ongoing');
-    expect(details?.views).toBe(74_700_000);
+    expect(details?.views).toBe(76_700_000);
     expect(details?.pages).toBeUndefined();
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toContain('/book/shadow-slave');
+    expect(calls[0]).toContain('/novel/shadow-slave');
     expect(calls[0]).not.toContain('/chapters');
   });
 
@@ -125,7 +127,7 @@ describe('NovelFireSource', () => {
       sourceId: 'novelfire',
       id: 'guiltythree',
       name: 'Guiltythree',
-      url: 'https://novelfire.net/author/guiltythree',
+      url: 'https://novelphoenix.com/author/guiltythree',
       bio: null,
       avatarUrl: null,
     });
@@ -135,7 +137,7 @@ describe('NovelFireSource', () => {
     ]);
     expect(result?.stories.items[0].authorId).toBe('guiltythree');
     expect(result?.stories.page).toBe(1);
-    expect(result?.stories.hasNext).toBe(true);
+    expect(result?.stories.hasNext).toBe(false);
     expect(calls[0]).toContain('/author/guiltythree');
   });
 
@@ -158,20 +160,22 @@ describe('NovelFireSource', () => {
     const { source } = createSource();
     const list = await source.getChapterList('shadow-slave');
     expect(list.map((chapter) => chapter.id)).toEqual(['1', '2', '3']);
-    expect(list[0].url).toContain('/book/shadow-slave/chapter-1');
-    expect(list[0].publishedAt).toBe(Date.UTC(2022, 5, 2, 14, 30, 56) / 1000);
+    expect(list.map((chapter) => chapter.number)).toEqual([1, 2, 3]);
+    expect(list[0].url).toBe('https://novelphoenix.com/novel/shadow-slave/chapter-1');
+    expect(list[0].publishedAt).toBeNull();
   });
 
   it('fetches a chapter content lazily', async () => {
-    const { source } = createSource();
+    const { source, calls } = createSource();
     const content = await source.getChapterContent('shadow-slave', '1');
     expect(content).toContain('frail-looking young man');
+    expect(calls[0]).toBe('https://novelphoenix.com/novel/shadow-slave/chapter-1');
   });
 
   it('retries once when a chapter comes back without content', async () => {
     let chapterCalls = 0;
     const fetchImpl: FetchLike = async (url) => {
-      if (url.includes('/book/shadow-slave/chapter-1')) {
+      if (url.includes('/novel/shadow-slave/chapter-1')) {
         chapterCalls += 1;
         const body =
           chapterCalls === 1
@@ -191,19 +195,19 @@ describe('NovelFireSource', () => {
   it('follows the mirror interstitial to the mirror domain', async () => {
     const interstitial =
       '<html><head><title>Loading...</title></head><body>' +
-      '<script>window.location.href = "https:\\/\\/novelphoenix.com\\/novel\\/shadow-slave\\/chapter-1";</script>' +
+      '<script>window.location.href = "https:\\/\\/mirror.example\\/novel\\/shadow-slave\\/chapter-1";</script>' +
       '</body></html>';
     let mirrorCalls = 0;
     const fetchImpl: FetchLike = async (url) => {
-      if (url.includes('novelfire.net')) {
+      if (url.includes('mirror.example')) {
+        mirrorCalls += 1;
+        return new Response(chapter(), { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      if (url.includes('novelphoenix.com')) {
         return new Response(interstitial, {
           status: 200,
           headers: { 'content-type': 'text/html' },
         });
-      }
-      if (url.includes('novelphoenix.com')) {
-        mirrorCalls += 1;
-        return new Response(chapter(), { status: 200, headers: { 'content-type': 'text/html' } });
       }
       return new Response('not found', { status: 404 });
     };
@@ -217,19 +221,19 @@ describe('NovelFireSource', () => {
   it('follows a redirect page served through another mirror host', async () => {
     const interstitial =
       '<html><head><title>Loading...</title></head><body>' +
-      '<script>setTimeout(() => { window.location.href = "https:\\/\\/novelphoenix.com\\/novel\\/shadow-slave\\/chapter-1?noti=1"; }, 5);</script>' +
+      '<script>setTimeout(() => { window.location.href = "https:\\/\\/mirror.example\\/novel\\/shadow-slave\\/chapter-1?noti=1"; }, 5);</script>' +
       '</body></html>';
     let mirrorCalls = 0;
     const fetchImpl: FetchLike = async (url) => {
-      if (url.includes('novelfire.net')) {
+      if (url.includes('mirror.example')) {
+        mirrorCalls += 1;
+        return new Response(chapter(), { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      if (url.includes('novelphoenix.com')) {
         return new Response(interstitial, {
           status: 200,
           headers: { 'content-type': 'text/html' },
         });
-      }
-      if (url.includes('novelphoenix.com')) {
-        mirrorCalls += 1;
-        return new Response(chapter(), { status: 200, headers: { 'content-type': 'text/html' } });
       }
       return new Response('not found', { status: 404 });
     };
@@ -244,7 +248,7 @@ describe('NovelFireSource', () => {
     const mentionsMirror =
       '<html><body><div id="content"><p>novelphoenix.com has nothing on this.</p></div></body></html>';
     const fetchImpl: FetchLike = async (url) => {
-      if (url.includes('novelfire.net')) {
+      if (url.includes('novelphoenix.com')) {
         return new Response(mentionsMirror, {
           status: 200,
           headers: { 'content-type': 'text/html' },

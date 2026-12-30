@@ -31,7 +31,7 @@ import {
   parseLastPage,
   parseListing,
 } from './parsers';
-import { chapterIdFromNumber, chapterNumberFromId, genrePath } from './protocol';
+import { chapterIdFromNumber, chapterNumberFromId, chapterPath, genrePath } from './protocol';
 
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
@@ -48,14 +48,15 @@ export type NovelFireSourceOptions = {
 };
 
 /**
- * Novel Fire source over server-rendered HTML. Books have no series layer:
- * metadata, the paginated chapter list and each chapter's text are three
- * separate protocol calls, so a 3000-chapter serial never loads all at once.
+ * Novel Phoenix source (previously NovelFire) over server-rendered HTML.
+ * Novels have no series layer: metadata, the paginated chapter list and each
+ * chapter's text are three separate protocol calls, so a 3000-chapter serial
+ * never loads all at once.
  */
 export class NovelFireSource implements Source {
   readonly info: SourceInfo = {
     id: NOVELFIRE_SOURCE_ID,
-    name: 'NovelFire',
+    name: 'Novel Phoenix',
     lang: 'en',
     baseUrl: NOVELFIRE_WEB_URL,
     capabilities: ['popular', 'latest', 'search', 'categories', 'authors'],
@@ -114,7 +115,7 @@ export class NovelFireSource implements Source {
     return this.toPaged(html, page);
   }
 
-  /** NovelFire books have no series layer; metadata and chapters are separate. */
+  /** Novel Phoenix novels have no series layer; metadata and chapters are separate. */
   async getStory(id: string, _options: GetStoryOptions = {}): Promise<StoryDetails | null> {
     return parseBook(id, await this.client.getBook(id));
   }
@@ -155,7 +156,8 @@ export class NovelFireSource implements Source {
           id,
           index: 0,
           title: chapter.title,
-          url: `${NOVELFIRE_BASE_URL}/book/${storyId}/chapter-${chapter.number}`,
+          number: chapter.number,
+          url: `${NOVELFIRE_BASE_URL}${chapterPath(storyId, chapter.number)}`,
           publishedAt: chapter.publishedAt,
         });
       }
@@ -171,7 +173,7 @@ export class NovelFireSource implements Source {
 
     try {
       let parsed = parseChapterContent(await this.client.getChapterContent(storyId, number));
-      // Novel Fire intermittently serves a content-less shell when several
+      // Novel Phoenix intermittently serves a content-less shell when several
       // chapters are fetched together; one delayed retry recovers it.
       if (!parsed.content) {
         await delay(300);

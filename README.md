@@ -13,7 +13,7 @@ text-to-speech.
 
 ## Features
 
-- **Seven built-in sources** — Literotica, NovelFire, Royal Road, Scribble Hub, NovelBuddy,
+- **Seven built-in sources** — Literotica, Novel Phoenix, Royal Road, Scribble Hub, NovelBuddy,
   Pawchive and Kemono — behind one `Source` interface.
 - **Chapter-first reading.** A novel is a list of chapters, not a list of pages. Serials with
   thousands of chapters are supported: the full chapter list is searchable and jump-to-chapter

@@ -26,6 +26,18 @@ describe('mergeSettings', () => {
     expect('notARealSetting' in merged).toBe(false);
   });
 
+  it('keeps valid per-story chapter sort preferences and drops invalid ones', () => {
+    const merged = mergeSettings({
+      chapterSortPreferences: {
+        'pawchive:patreon:123': { mode: 'series', direction: 'desc' },
+        'novelfire:shadow-slave': { mode: 'bogus' },
+      },
+    });
+    expect(merged.chapterSortPreferences).toEqual({
+      'pawchive:patreon:123': { mode: 'series', direction: 'desc' },
+    });
+  });
+
   it('does not mutate the shared defaults', () => {
     mergeSettings({ reader: { fontSize: 24 } });
     expect(defaultSettings.reader.fontSize).toBe(18);

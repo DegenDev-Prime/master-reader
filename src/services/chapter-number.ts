@@ -10,6 +10,9 @@ import type { ChapterRef } from '@/sources/types';
  * chapters itself.
  */
 export function chapterNumberFromRef(ref: ChapterRef): number | null {
+  if (typeof ref.number === 'number' && Number.isFinite(ref.number) && ref.number > 0) {
+    return ref.number;
+  }
   const leading = /^\s*(?:chapter|chap|ch|part|episode|ep)\.?\s*#?\s*(\d+)/i.exec(ref.title ?? '');
   if (leading) {
     const value = Number(leading[1]);

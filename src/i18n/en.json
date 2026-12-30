@@ -693,7 +693,36 @@
     "historyDescription": "Everything you have read, newest first",
     "downloadsDescription": "Offline chapters and storage",
     "sourcesDescription": "Providers, health and updates",
-    "settingsDescription": "Appearance, reading, backup"
+    "settingsDescription": "Appearance, reading, backup",
+    "updateAvailable": "Update available — v{{version}}",
+    "updateAvailableDescription": "Download and install the new build"
+  },
+  "appUpdate": {
+    "title": "App updates",
+    "autoCheck": "Check automatically",
+    "autoCheckDescription": "Look for new builds at most once a day",
+    "checkNow": "Check for updates",
+    "checking": "Checking for updates…",
+    "upToDate": "You're on the latest version.",
+    "available": "Version {{version}} is available",
+    "assetMeta": "{{name}} · {{size}}",
+    "whatsNew": "What's new",
+    "download": "Download update",
+    "downloading": "Downloading… {{received}}",
+    "downloadingPercent": "Downloading… {{percent}}%",
+    "cancel": "Cancel download",
+    "downloaded": "Update downloaded. Ready to install.",
+    "install": "Install update",
+    "permission": "Allow installs from this app in Android settings, then come back and tap Install again.",
+    "errors": {
+      "offline": "Turn off offline mode to check for updates.",
+      "check": "Could not check for updates.",
+      "no-asset": "No APK for this device was found in the release.",
+      "download": "The update download failed.",
+      "install": "Could not open the installer.",
+      "permission": "Install permission is needed.",
+      "unsupported": "In-app updates are not available in this build."
+    }
   },
   "sources": {
     "title": "Sources",

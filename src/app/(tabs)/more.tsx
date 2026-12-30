@@ -8,8 +8,10 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { Section } from '@/components/ui/section';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useAppUpdateStore } from '@/stores/app-update';
 
 export default function MoreScreen() {
+  const update = useAppUpdateStore((state) => state.update);
   return (
     <Screen>
       <ScreenHeader title={t('more.title')} />
@@ -31,6 +33,14 @@ export default function MoreScreen() {
         </Section>
 
         <Section title={t('more.app')}>
+          {update ? (
+            <NavRow
+              icon="cloud-download-outline"
+              label={t('more.updateAvailable', { version: update.version })}
+              description={t('more.updateAvailableDescription')}
+              onPress={() => router.push('/settings/about')}
+            />
+          ) : null}
           <NavRow
             icon="globe-outline"
             label={t('more.sources')}

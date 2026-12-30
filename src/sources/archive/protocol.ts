@@ -91,10 +91,24 @@ export function archiveStoryId(service: string, creatorId: string): string {
   return `${service}:${creatorId}`;
 }
 
+const ARCHIVE_SERVICE_PATTERN = /^[a-z0-9][a-z0-9-]*$/i;
+
+function isSafePathSegment(value: string): boolean {
+  return value.length > 0 && value !== '.' && value !== '..' && !/[\\/]/.test(value);
+}
+
+function pathSegment(value: string): string {
+  if (!isSafePathSegment(value)) throw new Error('Invalid archive identifier.');
+  return encodeURIComponent(value);
+}
+
 export function parseArchiveStoryId(id: string): { service: string; creatorId: string } | null {
   const index = id.indexOf(':');
   if (index <= 0 || index === id.length - 1) return null;
-  return { service: id.slice(0, index), creatorId: id.slice(index + 1) };
+  const service = id.slice(0, index);
+  const creatorId = id.slice(index + 1);
+  if (!ARCHIVE_SERVICE_PATTERN.test(service) || !isSafePathSegment(creatorId)) return null;
+  return { service, creatorId };
 }
 
 export function recentPostsQuery(offset: number, query?: string): Record<string, string | number> {
@@ -102,19 +116,23 @@ export function recentPostsQuery(offset: number, query?: string): Record<string,
 }
 
 export function creatorPostsPath(service: string, creatorId: string, suffix: string): string {
-  return `/${service}/user/${creatorId}${suffix}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `/${pathSegment(service)}/user/${pathSegment(creatorId)}${suffix}`;
 }
 
 export function creatorProfilePath(service: string, creatorId: string): string {
-  return `/${service}/user/${creatorId}/profile`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `/${pathSegment(service)}/user/${pathSegment(creatorId)}/profile`;
 }
 
 export function postPath(service: string, creatorId: string, postId: string): string {
-  return `/${service}/user/${creatorId}/post/${postId}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `/${pathSegment(service)}/user/${pathSegment(creatorId)}/post/${pathSegment(postId)}`;
 }
 
 export function creatorUrl(siteBase: string, service: string, creatorId: string): string {
-  return `${siteBase}/artists/${service}/${creatorId}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `${siteBase}/artists/${pathSegment(service)}/${pathSegment(creatorId)}`;
 }
 
 export function postUrl(
@@ -123,11 +141,13 @@ export function postUrl(
   creatorId: string,
   postId: string,
 ): string {
-  return `${siteBase}/${service}/${creatorId}/post/${postId}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `${siteBase}/${pathSegment(service)}/${pathSegment(creatorId)}/post/${pathSegment(postId)}`;
 }
 
 export function avatarUrl(siteBase: string, service: string, creatorId: string): string {
-  return `${siteBase}/icons/${service}/${creatorId}`;
+  if (!ARCHIVE_SERVICE_PATTERN.test(service)) throw new Error('Invalid archive service.');
+  return `${siteBase}/icons/${pathSegment(service)}/${pathSegment(creatorId)}`;
 }
 
 export function thumbnailUrl(
@@ -290,71 +310,6 @@ function normalizeCollection(value: string): string | null {
   return collection.length > 1 ? collection : null;
 }
 
-function collectionKey(collection: string | null): string {
-  return collection?.toLowerCase() ?? '';
-}
-
-function comparePosts(a: ArchivePost, b: ArchivePost): number {
-  const aNumber = a.chapterNumber ?? Number.MAX_SAFE_INTEGER;
-  const bNumber = b.chapterNumber ?? Number.MAX_SAFE_INTEGER;
-  if (aNumber !== bNumber) return aNumber - bNumber;
-  const aDate = a.published ?? 0;
-  const bDate = b.published ?? 0;
-  if (aDate !== bDate) return aDate - bDate;
-  return a.id.localeCompare(b.id);
-}
-
-export type OrderedArchivePost = {
-  post: ArchivePost;
-  collection: string | null;
-  /** Zero-based position within the collection. */
-  collectionIndex: number | null;
-};
-
-/**
- * Groups by collection, sorts collection names alphabetically, and sorts
- * chapters inside each collection by chapter number then date. Posts without
- * a collection follow the collections in date order.
- */
-export function orderArchivePosts(posts: readonly ArchivePost[]): OrderedArchivePost[] {
-  const groups = new Map<string, { title: string; posts: ArchivePost[] }>();
-  const loose: ArchivePost[] = [];
-
-  for (const post of posts) {
-    const parsed =
-      post.collection !== undefined
-        ? { collection: post.collection, chapterNumber: post.chapterNumber ?? null }
-        : parseArchiveTitle(post.title);
-    if (!parsed.collection) {
-      loose.push({ ...post, collection: null, chapterNumber: parsed.chapterNumber });
-      continue;
-    }
-    const key = collectionKey(parsed.collection);
-    const group = groups.get(key) ?? { title: parsed.collection, posts: [] };
-    group.posts.push({
-      ...post,
-      collection: parsed.collection,
-      chapterNumber: parsed.chapterNumber,
-    });
-    groups.set(key, group);
-  }
-
-  const ordered: OrderedArchivePost[] = [];
-  const sortedGroups = [...groups.values()].sort((a, b) => a.title.localeCompare(b.title));
-  for (const group of sortedGroups) {
-    group.posts.sort(comparePosts);
-    group.posts.forEach((post, index) => {
-      ordered.push({ post, collection: group.title, collectionIndex: index });
-    });
-  }
-
-  loose.sort(comparePosts);
-  for (const post of loose) {
-    ordered.push({ post, collection: null, collectionIndex: null });
-  }
-  return ordered;
-}
-
 export function parsePost(value: unknown): ArchivePost | null {
   if (typeof value !== 'object' || value === null) return null;
   const record = value as Record<string, unknown>;
@@ -417,16 +372,23 @@ export function chaptersOf(
   siteBase: string,
   creatorId: string,
 ): ChapterRef[] {
-  return orderArchivePosts(posts).map(({ post, collection, collectionIndex }, index) => ({
-    id: post.id,
-    index,
-    // A post without a title is still a chapter; the reader numbers it.
-    title: post.title,
-    url: postUrl(siteBase, post.service, creatorId, post.id),
-    volume: collection,
-    volumeIndex: collectionIndex,
-    publishedAt: post.published,
-  }));
+  return postsInReadingOrder(posts).map((post, index) => {
+    const meta =
+      post.collection !== undefined || post.chapterNumber !== undefined
+        ? { collection: post.collection ?? null, chapterNumber: post.chapterNumber ?? null }
+        : parseArchiveTitle(post.title);
+    return {
+      id: post.id,
+      index,
+      // A post without a title is still a chapter; the reader numbers it.
+      title: post.title,
+      number: meta.chapterNumber,
+      url: postUrl(siteBase, post.service, creatorId, post.id),
+      volume: meta.collection,
+      volumeIndex: null,
+      publishedAt: post.published,
+    };
+  });
 }
 
 /** Strips the archive's markup down to the text a listing row shows. */
@@ -451,6 +413,14 @@ export function postSubtitle(post: ArchivePost): string | null {
  * The reader renders HTML blocks, so images become plain `<img>` tags pointing
  * at the archive's thumbnail host.
  */
+function escapeHtmlAttribute(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export function postHtml(
   post: Pick<ArchivePost, 'content' | 'file' | 'attachments'>,
   thumbnailBase: string | null,
@@ -465,8 +435,8 @@ export function postHtml(
   for (const image of images) {
     const url = thumbnailUrl(thumbnailBase, image.path);
     if (!url) continue;
-    const alt = image.name ? ` alt="${image.name.replace(/"/g, '')}"` : '';
-    parts.push(`<figure><img src="${url}"${alt}/></figure>`);
+    const alt = image.name ? ` alt="${escapeHtmlAttribute(image.name)}"` : '';
+    parts.push(`<figure><img src="${escapeHtmlAttribute(url)}"${alt}/></figure>`);
   }
 
   return parts.join('');

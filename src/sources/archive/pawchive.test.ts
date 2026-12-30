@@ -173,4 +173,19 @@ describe('PawchiveSource', () => {
     expect(await source.getStory('30500811')).toBeNull();
     expect(calls).toHaveLength(0);
   });
+
+  it('rejects services not offered by this source', async () => {
+    const { source, calls } = createSource(() => jsonResponse([]));
+    expect(await source.getStory('unknown:30500811')).toBeNull();
+    expect(await source.getChapterList('unknown:30500811')).toEqual([]);
+    expect(await source.getChapterContent('unknown:30500811', '1')).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects traversal chapter ids without a request', async () => {
+    const { source, calls } = createSource(() => jsonResponse(POST));
+    expect(await source.getChapterContent('patreon:30500811', '..')).toBeNull();
+    expect(await source.getChapterContent('patreon:30500811', 'a/b')).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
 });

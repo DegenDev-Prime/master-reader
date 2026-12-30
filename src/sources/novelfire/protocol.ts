@@ -1,13 +1,14 @@
 import { NOVELFIRE_BASE_URL } from './constants';
 
 /**
- * NovelFire's model: a book slug is the library unit, every chapter is its own
- * numbered page, and chapter text may sit behind a mirror redirect.
+ * Novel Phoenix's model (previously NovelFire): a novel slug is the library
+ * unit, every chapter is its own numbered page, and chapter text may sit
+ * behind a mirror redirect.
  *
  * Protocol:
- * - book metadata:  GET /book/{slug}
- * - chapter list:   GET /book/{slug}/chapters?page=N   (100 per page)
- * - chapter text:   GET /book/{slug}/chapter-{n} -> follow the mirror script
+ * - novel metadata: GET /novel/{slug}
+ * - chapter list:   GET /novel/{slug}/chapters?page=N   (100 per page)
+ * - chapter text:   GET /novel/{slug}/chapter-{n} -> follow the mirror script
  * - author profile: GET /author/{slug}?page=N
  */
 export const NOVELFIRE_MIRROR_URL = 'https://novelphoenix.com';
@@ -17,7 +18,7 @@ export function genrePath(genre: string): string {
 }
 
 export function bookPath(slug: string): string {
-  return `/book/${slug}`;
+  return `/novel/${slug}`;
 }
 
 export function authorPath(slug: string): string {
@@ -29,11 +30,11 @@ export function authorUrl(slug: string): string {
 }
 
 export function chaptersPath(slug: string, page: number): string {
-  return `/book/${slug}/chapters?page=${page}`;
+  return `/novel/${slug}/chapters?page=${page}`;
 }
 
 export function chapterPath(slug: string, chapter: number): string {
-  return `/book/${slug}/chapter-${chapter}`;
+  return `/novel/${slug}/chapter-${chapter}`;
 }
 
 export function mirrorChapterPath(slug: string, chapter: number): string {
@@ -56,13 +57,28 @@ const REDIRECT_PATTERNS = [
   /location\.href\s*=\s*["']([^"']+)["']/i,
 ];
 
-/** Extracts the absolute mirror URL from a chapter redirect page. */
+function allowedMirrorUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:') return null;
+    if (url.username || url.password || url.port) return null;
+    if (url.hostname !== 'novelphoenix.com' && url.hostname !== 'www.novelphoenix.com') {
+      return null;
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** Extracts an absolute redirect URL only when it points at Novel Phoenix over HTTPS. */
 export function chapterRedirectTarget(html: string): string | null {
   for (const pattern of REDIRECT_PATTERNS) {
     const match = html.match(pattern);
     if (!match?.[1]) continue;
     const target = match[1].replace(/\\\//g, '/').replace(/\\u002f/gi, '/');
-    if (/^https?:\/\//i.test(target)) return target;
+    const allowed = allowedMirrorUrl(target);
+    if (allowed) return allowed;
   }
   return null;
 }

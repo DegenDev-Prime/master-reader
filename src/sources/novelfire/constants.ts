@@ -1,6 +1,7 @@
 export const NOVELFIRE_SOURCE_ID = 'novelfire';
-export const NOVELFIRE_BASE_URL = 'https://novelfire.net';
-export const NOVELFIRE_WEB_URL = 'https://novelfire.net';
+// The source id stays `novelfire` so existing library rows and downloads keep resolving.
+export const NOVELFIRE_BASE_URL = 'https://novelphoenix.com';
+export const NOVELFIRE_WEB_URL = 'https://novelphoenix.com';
 export const NOVELFIRE_PAGE_SIZE = 24;
 
 /**

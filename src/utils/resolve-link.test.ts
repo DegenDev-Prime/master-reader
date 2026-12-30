@@ -59,6 +59,24 @@ describe('resolveStoryLink', () => {
     });
   });
 
+  it('resolves Novel Phoenix links to the same source and slug', () => {
+    expect(resolveStoryLink('https://novelphoenix.com/novel/shadow-slave')).toEqual({
+      kind: 'story',
+      sourceId: 'novelfire',
+      storyId: 'shadow-slave',
+    });
+    expect(resolveStoryLink('https://www.novelphoenix.com/novel/shadow-slave/chapter-12')).toEqual({
+      kind: 'story',
+      sourceId: 'novelfire',
+      storyId: 'shadow-slave',
+    });
+    expect(resolveStoryLink('novelphoenix.com/novel/shadow-slave?page=2')).toEqual({
+      kind: 'story',
+      sourceId: 'novelfire',
+      storyId: 'shadow-slave',
+    });
+  });
+
   it('resolves RoyalRoad numeric fiction ids', () => {
     expect(resolveStoryLink('https://www.royalroad.com/fiction/21220/mother-of-learning')).toEqual({
       kind: 'story',

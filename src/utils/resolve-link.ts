@@ -4,7 +4,8 @@
  * Maps a pasted story URL onto a supported source id + story id using the
  * real-world URL shapes the sources publish:
  * - Literotica: `literotica.com/s/<story-slug>` (see `sources/literotica/parsers.ts`)
- * - NovelFire:  `novelfire.net/book/<story-slug>[/chapter-N]` (see `sources/novelfire/parsers.ts`)
+ * - Novel Phoenix / NovelFire: `novelphoenix.com/novel/<story-slug>[/chapter-N]` or legacy
+ *   `novelfire.net/book/<story-slug>[/chapter-N]` (see `sources/novelfire/parsers.ts`)
  * - RoyalRoad:  `royalroad.com/fiction/<numeric-id>[/...]` (see `sources/royalroad/parsers.ts`)
  *
  * No network access and no source-manager import: callers verify the resolved
@@ -34,8 +35,8 @@ const SOURCE_SHAPES: SourceShape[] = [
   },
   {
     sourceId: 'novelfire',
-    hosts: ['novelfire.net'],
-    storyPath: /^\/book\/([a-z0-9-]+)(?:\/.*)?$/i,
+    hosts: ['novelphoenix.com', 'novelfire.net'],
+    storyPath: /^\/(?:novel|book)\/([a-z0-9-]+)(?:\/.*)?$/i,
   },
   {
     sourceId: 'royalroad',

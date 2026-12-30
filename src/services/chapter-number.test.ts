@@ -19,6 +19,17 @@ describe('chapterNumberFromRef', () => {
     expect(chapterNumberFromRef({ id: 'x', index: 0, title: 'Chapter 1 - 1: Nightmare' })).toBe(1);
   });
 
+  it('prefers the chapter number supplied by the source', () => {
+    expect(
+      chapterNumberFromRef({
+        id: 'x',
+        index: 1,
+        title: 'Chrysalis - Chapter 38: Raid',
+        number: 38,
+      }),
+    ).toBe(38);
+  });
+
   it('returns null when the title carries no number', () => {
     expect(chapterNumberFromRef({ id: 'x', index: 3, title: 'A photo update' })).toBeNull();
   });

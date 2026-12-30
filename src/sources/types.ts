@@ -80,6 +80,8 @@ export type ChapterRef = {
   /** Zero-based order within the novel. */
   index: number;
   title: string;
+  /** Chapter number when the source knows it even if the title does not lead with it. */
+  number?: number | null;
   url?: string | null;
   /** Volume the chapter belongs to, when the provider groups chapters. */
   volume?: string | null;

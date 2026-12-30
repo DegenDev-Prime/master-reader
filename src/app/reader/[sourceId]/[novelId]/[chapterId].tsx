@@ -393,7 +393,7 @@ export default function ReaderScreen() {
   const chapterLabel =
     meta != null
       ? t('reader.position', {
-          current: meta.number ?? meta.position + 1,
+          current: meta.position + 1,
           total: chapters.length,
           percent: Math.round(pct * 100),
         })

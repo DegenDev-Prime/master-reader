@@ -84,8 +84,15 @@ export class ArchiveSource implements Source {
     return toPagedResult(stories, page, offset + this.pageSize < matches.length, matches.length);
   }
 
-  async getStory(id: string): Promise<StoryDetails | null> {
+  private parseStoryId(id: string): { service: string; creatorId: string } | null {
     const parsed = parseArchiveStoryId(id);
+    if (!parsed) return null;
+    if (this.services.length > 0 && !this.services.includes(parsed.service)) return null;
+    return parsed;
+  }
+
+  async getStory(id: string): Promise<StoryDetails | null> {
+    const parsed = this.parseStoryId(id);
     if (!parsed) return null;
 
     const posts = await this.client.creatorPosts(parsed.service, parsed.creatorId);
@@ -110,15 +117,18 @@ export class ArchiveSource implements Source {
   }
 
   async getChapterList(storyId: string): Promise<ChapterRef[]> {
-    const parsed = parseArchiveStoryId(storyId);
+    const parsed = this.parseStoryId(storyId);
     if (!parsed) return [];
     const posts = await this.client.creatorPosts(parsed.service, parsed.creatorId);
     return chaptersOf(posts, this.client.siteBase, parsed.creatorId);
   }
 
   async getChapterContent(storyId: string, chapterId: string): Promise<string | null> {
-    const parsed = parseArchiveStoryId(storyId);
+    const parsed = this.parseStoryId(storyId);
     if (!parsed) return null;
+    if (!chapterId || chapterId === '.' || chapterId === '..' || /[\\/]/.test(chapterId)) {
+      return null;
+    }
     const post = await this.client.post(parsed.service, parsed.creatorId, chapterId);
     if (!post) return null;
     const html = postHtml(post, this.client.thumbnailBase);

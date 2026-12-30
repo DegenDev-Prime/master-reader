@@ -8,7 +8,6 @@ import {
   collapseCreators,
   creatorPostsPath,
   creatorProfilePath,
-  orderArchivePosts,
   parseArchiveStoryId,
   parseArchiveTitle,
   parseCreator,
@@ -75,6 +74,9 @@ describe('archive creator ids', () => {
     expect(parseArchiveStoryId('30500811')).toBeNull();
     expect(parseArchiveStoryId(':30500811')).toBeNull();
     expect(parseArchiveStoryId('patreon:')).toBeNull();
+    expect(parseArchiveStoryId('patreon:..')).toBeNull();
+    expect(parseArchiveStoryId('patreon:a/b')).toBeNull();
+    expect(parseArchiveStoryId('../patreon:1')).toBeNull();
   });
 
   it('uses the archive page size for listings', () => {
@@ -87,6 +89,14 @@ describe('archive paths', () => {
     expect(creatorPostsPath('patreon', '1', '/posts')).toBe('/patreon/user/1/posts');
     expect(creatorProfilePath('patreon', '1')).toBe('/patreon/user/1/profile');
     expect(postPath('patreon', '1', '2')).toBe('/patreon/user/1/post/2');
+  });
+
+  it('encodes path segments and rejects traversal values', () => {
+    expect(postPath('patreon', 'a b', 'c d')).toBe('/patreon/user/a%20b/post/c%20d');
+    expect(() => postPath('..', '1', '2')).toThrow('Invalid archive service.');
+    expect(() => postPath('patreon', '..', '2')).toThrow('Invalid archive identifier.');
+    expect(() => postPath('patreon', '1', '..')).toThrow('Invalid archive identifier.');
+    expect(() => creatorPostsPath('patreon', '../x', '/posts')).toThrow();
   });
 
   it('builds site urls', () => {
@@ -221,25 +231,19 @@ describe('archive collections', () => {
     });
   });
 
-  it('groups collections by title and sorts chapters inside each', () => {
-    const posts = [
-      post('a3', { title: 'Actus Series - Chapter 3', published: 300 }),
-      post('b2', { title: 'Other Series - Chapter 2', published: 200 }),
-      post('a1', { title: 'Actus Series - Chapter 1', published: 100 }),
-      post('a2', { title: 'Actus Series - Chapter 2', published: 200 }),
-      post('loose', { title: 'Announcement', published: 50 }),
-    ];
-
-    const ordered = orderArchivePosts(posts);
-    expect(ordered.map((item) => item.post.id)).toEqual(['a1', 'a2', 'a3', 'b2', 'loose']);
-    expect(ordered.map((item) => item.collection)).toEqual([
-      'Actus Series',
-      'Actus Series',
-      'Actus Series',
-      'Other Series',
-      null,
-    ]);
-    expect(ordered.map((item) => item.collectionIndex)).toEqual([0, 1, 2, 0, null]);
+  it('reads Chrysalis and Book of the Dead series titles', () => {
+    expect(parseArchiveTitle('Chrysalis - Chapter 38: Raid')).toEqual({
+      collection: 'Chrysalis',
+      chapterNumber: 38,
+    });
+    expect(parseArchiveTitle('Book of the Dead - Chapter 12')).toEqual({
+      collection: 'Book of the Dead',
+      chapterNumber: 12,
+    });
+    expect(parseArchiveTitle('Chrysalis - Chapter 01 - Part 15')).toEqual({
+      collection: 'Chrysalis',
+      chapterNumber: 1,
+    });
   });
 });
 
@@ -272,6 +276,7 @@ describe('archive chapters', () => {
         id: '1',
         index: 0,
         title: '',
+        number: null,
         url: 'https://example.test/patreon/30500811/post/1',
         volume: null,
         volumeIndex: null,
@@ -281,12 +286,34 @@ describe('archive chapters', () => {
         id: '2',
         index: 1,
         title: 'Chapter 2',
+        number: null,
         url: 'https://example.test/patreon/30500811/post/2',
         volume: null,
         volumeIndex: null,
         publishedAt: 1_760_000_000,
       },
     ]);
+  });
+
+  it('keeps provider reading order while carrying series and chapter metadata', () => {
+    const chapters = chaptersOf(
+      [
+        post('newer', { title: 'Chrysalis - Chapter 2', published: 200 }),
+        post('older', { title: 'Chrysalis - Chapter 1', published: 100 }),
+        post('book', { title: 'Book of the Dead - Chapter 3', published: 150 }),
+      ],
+      'https://example.test',
+      '30500811',
+    );
+
+    expect(chapters.map((item) => item.id)).toEqual(['book', 'older', 'newer']);
+    expect(chapters.map((item) => item.index)).toEqual([0, 1, 2]);
+    expect(chapters.map((item) => item.volume)).toEqual([
+      'Book of the Dead',
+      'Chrysalis',
+      'Chrysalis',
+    ]);
+    expect(chapters.map((item) => item.number)).toEqual([3, 1, 2]);
   });
 });
 
@@ -312,8 +339,17 @@ describe('archive post content', () => {
       '<img src="https://img.example.test/data/b2/88/page.jpg" alt="page.jpg"/>',
     );
     expect(html).toContain(
-      '<img src="https://img.example.test/data/8f/cf/page2.jpg" alt="a quote.jpg"/>',
+      '<img src="https://img.example.test/data/8f/cf/page2.jpg" alt="a &quot;quote&quot;.jpg"/>',
     );
+    const escaped = postHtml(
+      {
+        content: null,
+        file: { name: '<img onerror="x">&.jpg', path: '/b2/88/page.jpg', previewOnly: false },
+        attachments: [],
+      },
+      'https://img.example.test',
+    );
+    expect(escaped).toContain('alt="&lt;img onerror=&quot;x&quot;&gt;&amp;.jpg"');
   });
 
   it('omits images when the archive has no thumbnail host', () => {

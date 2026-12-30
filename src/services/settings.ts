@@ -1,4 +1,7 @@
+import { z } from 'zod';
+
 import type { ThemePreference } from '@/theme/palettes';
+import { normalizeChapterSortPreference, type ChapterSortPreference } from '@/utils/chapter-order';
 
 export type ReaderFontFamily = 'system' | 'serif' | 'opendyslexic';
 export type ReaderThemeName = 'light' | 'sepia' | 'dark' | 'black';
@@ -68,6 +71,8 @@ export type AppSettings = {
   enableImmersiveReading: boolean;
   /** Grid vs list presentation of the Library shelf. */
   defaultLibraryView: LibraryView;
+  /** Per-story chapter sort choices, keyed by `sourceId:novelId`. */
+  chapterSortPreferences: Record<string, ChapterSortPreference>;
   reader: ReaderSettings;
   narration: NarrationSettings;
   backup: BackupSettings;
@@ -117,23 +122,88 @@ export const defaultSettings: AppSettings = {
   navigateWithVolumeRocker: false,
   enableImmersiveReading: true,
   defaultLibraryView: 'list',
+  chapterSortPreferences: {},
   reader: defaultReaderSettings,
   narration: defaultNarrationSettings,
   backup: defaultBackupSettings,
+};
+
+const readerPatchSchema = z
+  .object({
+    fontFamily: z.enum(['system', 'serif', 'opendyslexic']),
+    fontSize: z.number().finite(),
+    lineHeight: z.number().finite(),
+    marginHorizontal: z.number().finite(),
+    textAlign: z.enum(['left', 'justify']),
+    theme: z.enum(['light', 'sepia', 'dark', 'black']),
+    pagination: z.enum(['horizontal', 'vertical']),
+    reducePageAnimation: z.boolean(),
+  })
+  .partial();
+
+const narrationPatchSchema = z
+  .object({
+    engine: z.enum(['system', 'piper', 'kokoro']),
+    voiceId: z.string().nullable(),
+    speed: z.number().finite(),
+    skipSeconds: z.number().finite(),
+    autoRewindSeconds: z.number().finite(),
+    sleepMinutes: z.number().finite(),
+  })
+  .partial();
+
+const backupPatchSchema = z
+  .object({
+    folderUri: z.string().nullable(),
+    autoBackup: z.boolean(),
+    intervalHours: z.number().finite(),
+    keepCount: z.number().finite(),
+    levels: z.array(z.enum(['meta', 'stories', 'history', 'downloads'])),
+    lastBackupAt: z.number().finite().nullable(),
+  })
+  .partial();
+
+type ScalarKey = Exclude<
+  keyof AppSettings,
+  'reader' | 'narration' | 'backup' | 'chapterSortPreferences'
+>;
+
+const scalarValidators: Record<ScalarKey, z.ZodType> = {
+  theme: z.enum(['light', 'dark', 'amoled', 'system']),
+  ageConfirmed: z.boolean(),
+  offlineMode: z.boolean(),
+  cacheLists: z.boolean(),
+  checkForLibraryUpdates: z.boolean(),
+  checkForAppUpdates: z.boolean(),
+  defaultLanguage: z.string(),
+  activeSourceId: z.string(),
+  forceNormalList: z.boolean(),
+  alternatePagination: z.boolean(),
+  onlyShowStoriesInFeed: z.boolean(),
+  navigateWithVolumeRocker: z.boolean(),
+  enableImmersiveReading: z.boolean(),
+  defaultLibraryView: z.enum(['grid', 'list']),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function definedEntries<T extends Record<string, unknown>>(value: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  ) as Partial<T>;
+}
+
 /**
  * Merges persisted key/value settings over the defaults, one level deep for the
- * nested `reader`, `narration` and `backup` groups. Unknown keys are ignored and missing keys
- * fall back to defaults, so new settings are always defined after an upgrade.
+ * nested `reader`, `narration` and `backup` groups. Unknown keys and invalid
+ * values are ignored so corrupt or restored data cannot break the app.
  */
 export function mergeSettings(stored: Record<string, unknown> | null | undefined): AppSettings {
   const result: AppSettings = {
     ...defaultSettings,
+    chapterSortPreferences: {},
     reader: { ...defaultReaderSettings },
     narration: { ...defaultNarrationSettings },
     backup: { ...defaultBackupSettings },
@@ -141,25 +211,51 @@ export function mergeSettings(stored: Record<string, unknown> | null | undefined
 
   if (!stored) return result;
 
-  const assign = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
-    result[key] = value;
-  };
-
   for (const key of Object.keys(defaultSettings) as (keyof AppSettings)[]) {
-    if (!(key in stored)) continue;
+    if (!Object.prototype.hasOwnProperty.call(stored, key)) continue;
     const value = stored[key];
     if (value === undefined) continue;
 
-    if (key === 'reader' && isRecord(value)) {
-      result.reader = { ...result.reader, ...(value as Partial<ReaderSettings>) };
-    } else if (key === 'backup' && isRecord(value)) {
-      result.backup = { ...result.backup, ...(value as Partial<BackupSettings>) };
-    } else if (key === 'narration' && isRecord(value)) {
-      result.narration = { ...result.narration, ...(value as Partial<NarrationSettings>) };
+    if (key === 'reader') {
+      const parsed = readerPatchSchema.safeParse(value);
+      if (parsed.success) {
+        result.reader = { ...result.reader, ...definedEntries(parsed.data) };
+      }
+    } else if (key === 'backup') {
+      const parsed = backupPatchSchema.safeParse(value);
+      if (parsed.success) {
+        result.backup = { ...result.backup, ...definedEntries(parsed.data) };
+      }
+    } else if (key === 'narration') {
+      const parsed = narrationPatchSchema.safeParse(value);
+      if (parsed.success) {
+        result.narration = { ...result.narration, ...definedEntries(parsed.data) };
+      }
+    } else if (key === 'chapterSortPreferences') {
+      result.chapterSortPreferences = {};
+      if (isRecord(value)) {
+        for (const [storyKey, raw] of Object.entries(value)) {
+          const pref = normalizeChapterSortPreference(raw);
+          if (pref) result.chapterSortPreferences[storyKey] = pref;
+        }
+      }
     } else {
-      assign(key, value as AppSettings[typeof key]);
+      const validator = scalarValidators[key as ScalarKey];
+      const parsed = validator?.safeParse(value);
+      if (parsed?.success) {
+        (result as unknown as Record<string, unknown>)[key] = parsed.data;
+      }
     }
   }
 
+  return result;
+}
+
+/** Keeps only real app settings, excluding cached updater state and unknown keys. */
+export function pickAppSettings(stored: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const key of Object.keys(defaultSettings)) {
+    if (Object.prototype.hasOwnProperty.call(stored, key)) result[key] = stored[key];
+  }
   return result;
 }

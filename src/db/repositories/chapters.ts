@@ -92,6 +92,13 @@ export const chapterRepository = {
     }
   },
 
+  /**
+   * Sets chapter content. Content is immutable once written: it can only be
+   * set when no content exists, and removed by `removeContent` (user delete).
+   * Re-syncs or re-fetches never overwrite downloaded content.
+   *
+   * @param tx - optional transaction, for use in atomic migrations/seeding.
+   */
   async setContent(
     sourceId: string,
     novelId: string,
@@ -101,8 +108,28 @@ export const chapterRepository = {
       wordCount?: number | null;
       contentHash?: string | null;
     },
+    tx: typeof db = db,
   ): Promise<void> {
-    const result = await db
+    const existing = await tx
+      .select({ content: chapters.content })
+      .from(chapters)
+      .where(
+        and(
+          eq(chapters.sourceId, sourceId),
+          eq(chapters.novelId, novelId),
+          eq(chapters.id, chapterId),
+        ),
+      )
+      .get();
+
+    if (!existing) {
+      throw new Error(`Chapter ${sourceId}/${novelId}/${chapterId} is not in the catalog.`);
+    }
+
+    // Downloaded content is immutable — never overwrite an existing download.
+    if (existing.content !== null) return;
+
+    const result = await tx
       .update(chapters)
       .set({
         content: value.html,

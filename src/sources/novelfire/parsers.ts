@@ -4,6 +4,7 @@ import { estimateWordCount, htmlToPlainText } from '@/utils/html';
 import {
   allMatches,
   cleanText,
+  extractElementByClass,
   extractElementById,
   firstMatch,
   getAttribute,
@@ -11,7 +12,7 @@ import {
 } from '@/utils/html-parse';
 
 import { NOVELFIRE_BASE_URL, NOVELFIRE_SOURCE_ID as SOURCE_ID } from './constants';
-import { authorUrl } from './protocol';
+import { authorUrl, bookPath } from './protocol';
 import { absoluteUrl, toNumberOrNull } from '../provider-utils';
 import type { AuthorPage, Category, StoryDetails } from '../types';
 
@@ -38,10 +39,10 @@ function metaContent(
 }
 
 export function slugFromHref(href: string): string {
-  return href.replace(/^\/book\//, '').split(/[/?#]/)[0] ?? '';
+  return href.replace(/^\/(?:novel|book)\//, '').split(/[/?#]/)[0] ?? '';
 }
 
-/** NovelFire abbreviates view/bookmark counts as `1.2M`, `74.7M`, `29.8K`. */
+/** Novel Phoenix abbreviates view/bookmark counts as `1.2M`, `74.7M`, `29.8K`. */
 export function parseCount(value: string | null | undefined): number | null {
   if (!value) return null;
   const match = value.trim().match(/^([\d.,]+)\s*([kmb])?$/i);
@@ -79,13 +80,13 @@ function parseViews(html: string): number | null {
 }
 
 export function hasNextPage(html: string, page: number): boolean {
-  return new RegExp(`[?&]page=${page + 1}(?:[&"'\\s]|$)`, 'i').test(html);
+  return new RegExp(`(?:[?&]|&amp;)page=${page + 1}(?:[&"'\\s]|$)`, 'i').test(html);
 }
 
 /** Highest page number linked in the pagination controls (1 when unpaginated). */
 export function parseLastPage(html: string): number {
   let last = 1;
-  for (const match of allMatches(html, /[?&]page=(\d+)/g)) {
+  for (const match of allMatches(html, /[?&](?:amp;)?page=(\d+)/g)) {
     const value = Number(match[1]);
     if (Number.isFinite(value)) last = Math.max(last, value);
   }
@@ -157,7 +158,7 @@ function parseListItem(body: string): Story | null {
     id,
     title,
     authorName: null,
-    url: `${NOVELFIRE_BASE_URL}/book/${id}`,
+    url: `${NOVELFIRE_BASE_URL}${bookPath(id)}`,
     coverUrl: absoluteUrl(NOVELFIRE_BASE_URL, cover),
     rating: toNumberOrNull(
       firstMatch(body, /icon-star"><\/i>\s*([0-9.]+)/i) ??
@@ -173,14 +174,24 @@ function parseListItem(body: string): Story | null {
 
 export function parseBook(slug: string, html: string): StoryDetails {
   const title = stripTags(
-    firstMatch(html, /<h1[^>]*itemprop="name"[^>]*>([\s\S]*?)<\/h1>/i) ?? slug,
+    firstMatch(
+      html,
+      /<h1[^>]*(?:itemprop="name"|class="[^"]*novel-title[^"]*")[^>]*>([\s\S]*?)<\/h1>/i,
+    ) ?? slug,
   );
   const author = stripTags(
     firstMatch(html, /<span[^>]*itemprop="author"[^>]*>([\s\S]*?)<\/span>/i) ?? '',
   );
   const authorId = firstMatch(html, /<a\b[^>]*href="\/author\/([^"?#]+)[^"]*"/i);
+  const summary = extractElementByClass(html, 'summary');
+  const summaryContent = summary ? extractElementByClass(summary, 'content') : null;
+  const summaryText = summaryContent
+    ? stripTags(summaryContent.split(/<div[^>]*class="[^"]*\bexpand\b[^"]*"/i)[0] ?? '')
+    : '';
   const description =
-    metaContent(html, 'itemprop', 'description') ?? metaContent(html, 'name', 'description');
+    summaryText ||
+    metaContent(html, 'itemprop', 'description') ||
+    metaContent(html, 'name', 'description');
   const cover = metaContent(html, 'property', 'og:image');
   const genres = parseGenres(html);
 
@@ -193,7 +204,7 @@ export function parseBook(slug: string, html: string): StoryDetails {
     description: description ? cleanText(description) : null,
     categoryId: genres[0]?.id ?? null,
     categoryName: genres[0]?.name ?? null,
-    url: `${NOVELFIRE_BASE_URL}/book/${slug}`,
+    url: `${NOVELFIRE_BASE_URL}${bookPath(slug)}`,
     coverUrl: absoluteUrl(NOVELFIRE_BASE_URL, cover),
     rating: toNumberOrNull(firstMatch(html, /"ratingValue"\s*:\s*"?([0-9.]+)/i)),
     votes: toNumberOrNull(firstMatch(html, /"ratingCount"\s*:\s*"?([0-9]+)/i)),
@@ -215,9 +226,10 @@ function parseGenres(html: string): Category[] {
   const categories: Category[] = [];
   for (const match of allMatches(
     block,
-    /href="\/genre-([a-z0-9-]+)\/[^"]*"[^>]*title="([^"]*)"/gi,
+    /<a\b[^>]*href="\/genre-([a-z0-9-]+)\/[^"]*"[^>]*>([\s\S]*?)<\/a>/gi,
   )) {
-    categories.push({ id: match[1], name: cleanText(match[2]) });
+    const name = cleanText(match[2]);
+    if (name) categories.push({ id: match[1], name });
   }
   return categories;
 }
@@ -225,17 +237,28 @@ function parseGenres(html: string): Category[] {
 export function parseChapterList(html: string, slug: string): NovelFireChapter[] {
   const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(
-    `href="/book/${escaped}/chapter-(\\d+)"[^>]*title="([^"]*)"[^>]*>([\\s\\S]*?)</a>`,
+    `<a\\b[^>]*href="/novel/${escaped}/chapter-(\\d+)"[^>]*>([\\s\\S]*?)</a>`,
     'gi',
   );
-  const chapters = allMatches(html, pattern).map((match) => ({
-    number: Number(match[1]),
-    title: cleanText(match[2]),
-    publishedAt: parseChapterDate(firstMatch(match[3], /<time\b[^>]*datetime="([^"]+)"/i)),
-  }));
-  return chapters
-    .filter((chapter) => Number.isFinite(chapter.number) && chapter.number > 0)
-    .sort((a, b) => a.number - b.number);
+  const chapters: NovelFireChapter[] = [];
+  for (const match of allMatches(html, pattern)) {
+    const number = Number(match[1]);
+    if (!Number.isFinite(number) || number <= 0) continue;
+    const body = match[2];
+    const titleHtml = firstMatch(
+      body,
+      /<strong[^>]*class="[^"]*chapter-title[^"]*"[^>]*>([\s\S]*?)<\/strong>/i,
+    );
+    if (!titleHtml) continue;
+    const title = cleanText(titleHtml);
+    if (!title) continue;
+    chapters.push({
+      number,
+      title,
+      publishedAt: parseChapterDate(firstMatch(body, /<time\b[^>]*datetime="([^"]+)"/i)),
+    });
+  }
+  return chapters.sort((a, b) => a.number - b.number);
 }
 
 export function parseChapterContent(html: string): {

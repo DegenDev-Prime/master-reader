@@ -24,6 +24,7 @@ export default function AboutSettingsScreen() {
   const backToParent = useBackToParent();
   const theme = useTheme();
   const reset = useSettingsStore((state) => state.reset);
+  const appUpdateReset = useAppUpdateStore((state) => state.reset);
   const checkForAppUpdates = useSettingsStore((state) => state.settings.checkForAppUpdates);
   const setSetting = useSettingsStore((state) => state.setSetting);
   const currentVersion = useAppUpdateStore((state) => state.currentVersion);
@@ -140,6 +141,13 @@ export default function AboutSettingsScreen() {
                   <View style={styles.progressBlock}>
                     <View
                       style={[styles.progressTrack, { backgroundColor: theme.backgroundSelected }]}
+                      accessibilityRole="progressbar"
+                      accessibilityLabel={progressLabel}
+                      accessibilityValue={{
+                        min: 0,
+                        max: 100,
+                        now: progressPercent ?? 0,
+                      }}
                     >
                       <View
                         style={[
@@ -196,7 +204,13 @@ export default function AboutSettingsScreen() {
           </View>
         </Section>
 
-        <Pressable style={styles.reset} onPress={() => void reset()}>
+        <Pressable
+          style={styles.reset}
+          onPress={() => {
+            void reset();
+            void appUpdateReset();
+          }}
+        >
           <ThemedText type="smallBold" style={{ color: theme.danger }}>
             {t('settings.reset')}
           </ThemedText>

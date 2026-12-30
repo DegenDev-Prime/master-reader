@@ -40,6 +40,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   async reset() {
     set({ settings: defaultSettings });
+    await settingsRepository.remove('app_update_last_checked_at');
+    await settingsRepository.remove('app_update_cached_release');
     await settingsRepository.setMany(defaultSettings as unknown as Record<string, unknown>);
   },
 }));

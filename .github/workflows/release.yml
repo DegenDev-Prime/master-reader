@@ -45,9 +45,9 @@ jobs:
       - name: Verify
         run: npm run verify
 
-      - name: Set Android version code
+      - name: Set Android version and app version from tag
         run: |
-          node -e "const fs=require('fs');const c=require('./app.json');c.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER||1);fs.writeFileSync('app.json',JSON.stringify(c,null,2)+'\n');"
+          node -e "const fs=require('fs');const c=require('./app.json');const tag=process.env.GITHUB_REF_NAME||'';const version=tag.replace(/^v/,'')||c.expo.version;c.expo.version=version;c.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER||1);fs.writeFileSync('app.json',JSON.stringify(c,null,2)+'\n');"
 
       - name: Generate native Android project
         run: npx expo prebuild --platform android --clean --no-install

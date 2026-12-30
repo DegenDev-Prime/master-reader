@@ -39,6 +39,12 @@ function metaContent(
 }
 
 export function slugFromHref(href: string): string {
+  try {
+    const url = new URL(href);
+    href = url.pathname;
+  } catch {
+    // Not an absolute URL; use the string as-is.
+  }
   return href.replace(/^\/(?:novel|book)\//, '').split(/[/?#]/)[0] ?? '';
 }
 
@@ -60,6 +66,30 @@ export function parseChapterDate(value: string | null | undefined): number | nul
   const iso = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? null : Math.round(ms / 1000);
+}
+
+/**
+ * Parse a relative timestamp such as "4 years ago" or "3 days ago" against an
+ * optional reference time (defaults to now). Novel Phoenix shows relative ages
+ * without an absolute `datetime`, so this supplies the fallback date.
+ */
+export function parseRelativeChapterAge(value: string, now = Date.now()): number | null {
+  const match = value
+    .trim()
+    .match(/^(\d+)\s*(year|years|month|months|day|days|hour|hours|minute|minutes)\s+ago$/i);
+  if (!match) return null;
+  const count = Number(match[1]);
+  const unit = match[2].toLowerCase().replace(/s$/, '');
+  const msPer: Record<string, number> = {
+    year: 365 * 24 * 60 * 60 * 1000,
+    month: 30 * 24 * 60 * 60 * 1000,
+    day: 24 * 60 * 60 * 1000,
+    hour: 60 * 60 * 1000,
+    minute: 60 * 1000,
+  };
+  const ms = msPer[unit];
+  if (!ms || !Number.isFinite(count)) return null;
+  return Math.round((now - count * ms) / 1000);
 }
 
 function parseStatus(html: string): NovelStatus | null {
@@ -237,7 +267,7 @@ function parseGenres(html: string): Category[] {
 export function parseChapterList(html: string, slug: string): NovelFireChapter[] {
   const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(
-    `<a\\b[^>]*href="/novel/${escaped}/chapter-(\\d+)"[^>]*>([\\s\\S]*?)</a>`,
+    `<a\\b[^>]*href="(?:https?://[^/]+)?/novel/${escaped}/chapter-(\\d+)"[^>]*>([\\s\\S]*?)</a>`,
     'gi',
   );
   const chapters: NovelFireChapter[] = [];
@@ -252,10 +282,14 @@ export function parseChapterList(html: string, slug: string): NovelFireChapter[]
     if (!titleHtml) continue;
     const title = cleanText(titleHtml);
     if (!title) continue;
+    const timeText = firstMatch(body, /<time\b[^>]*>([\s\S]*?)<\/time>/i);
+    const publishedAt =
+      parseChapterDate(firstMatch(body, /<time\b[^>]*datetime="([^"]+)"/i)) ??
+      (timeText ? parseRelativeChapterAge(timeText) : null);
     chapters.push({
       number,
       title,
-      publishedAt: parseChapterDate(firstMatch(body, /<time\b[^>]*datetime="([^"]+)"/i)),
+      publishedAt,
     });
   }
   return chapters.sort((a, b) => a.number - b.number);

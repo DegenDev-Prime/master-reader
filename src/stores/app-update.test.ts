@@ -81,6 +81,9 @@ vi.mock('@/db/repositories', () => ({
     set: async (key: string, value: unknown) => {
       h.settings.set(key, value);
     },
+    remove: async (key: string) => {
+      h.settings.delete(key);
+    },
     getAll: async () => Object.fromEntries(h.settings),
   },
 }));
@@ -358,5 +361,27 @@ describe('app update store downloads and installs', () => {
 
     expect(useAppUpdateStore.getState().permissionNeeded).toBe(false);
     expect(useAppUpdateStore.getState().error).toBe('install');
+  });
+
+  it('reset clears cache keys, downloaded file and in-memory state', async () => {
+    h.settings.set(LAST_CHECKED_KEY, Date.now() - 60_000);
+    h.settings.set(CACHED_RELEASE_KEY, RELEASE);
+    h.files.set(APK_URI, ASSET.size);
+    await useAppUpdateStore.getState().check();
+    expect(useAppUpdateStore.getState().update?.version).toBe('0.7.0');
+    expect(h.files.has(APK_URI)).toBe(true);
+    expect(h.settings.has(LAST_CHECKED_KEY)).toBe(true);
+
+    await useAppUpdateStore.getState().reset();
+
+    expect(h.settings.has(LAST_CHECKED_KEY)).toBe(false);
+    expect(h.settings.has(CACHED_RELEASE_KEY)).toBe(false);
+    expect(h.files.has(APK_URI)).toBe(false);
+    const state = useAppUpdateStore.getState();
+    expect(state.checkStatus).toBe('idle');
+    expect(state.update).toBeNull();
+    expect(state.downloadStatus).toBe('idle');
+    expect(state.downloadedUri).toBeNull();
+    expect(state.lastCheckedAt).toBeNull();
   });
 });

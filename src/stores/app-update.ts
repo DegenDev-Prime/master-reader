@@ -50,10 +50,16 @@ type AppUpdateState = {
   cancelDownload: () => void;
   install: () => Promise<void>;
   refreshInstallPermission: () => void;
+  reset: () => Promise<void>;
 };
 
 let downloadController: AbortController | null = null;
 let checkInFlight = false;
+
+function abortDownload(): void {
+  downloadController?.abort();
+  downloadController = null;
+}
 
 function updateDirectory(): Directory {
   return new Directory(Paths.cache, UPDATE_DIRECTORY);
@@ -91,6 +97,7 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
   const applyRelease = (release: AppUpdateRelease, lastCheckedAt?: number | null) => {
     const currentVersion = currentAppVersion();
     if (!isNewerAppVersion(release.version, currentVersion)) {
+      abortDownload();
       clearUpdateFiles();
       set({
         currentVersion,
@@ -107,6 +114,7 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
     }
     const update = selectAppUpdateForDevice(release);
     if (!update) {
+      abortDownload();
       set({
         currentVersion,
         checkStatus: 'error',
@@ -124,7 +132,13 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
     const previous = get().update;
     const sameUpdate = previous !== null && sameAsset(previous.asset, update.asset);
     const file = updateFileFor(update);
-    if (!sameUpdate) clearUpdateFiles(previous === null ? file : undefined);
+    if (!sameUpdate && previous !== null) {
+      abortDownload();
+      // The asset changed, so any cached file for the old asset is stale.
+      clearUpdateFiles();
+    } else {
+      clearUpdateFiles(file);
+    }
 
     // After a fresh launch there is no previous in-memory update, so an
     // existing file may be reconciled from the cached release; a different
@@ -332,13 +346,21 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
         set({ permissionNeeded: false, error: null });
       } catch (installError) {
         const code = (installError as { code?: string } | null)?.code;
-        if (code === 'CHECKSUM_MISMATCH' || code === 'MISSING_APK') {
+        const redownload = code === 'CHECKSUM_MISMATCH' || code === 'MISSING_APK';
+        const permanent =
+          redownload ||
+          code === 'PACKAGE_MISMATCH' ||
+          code === 'VERSION_MISMATCH' ||
+          code === 'SIGNATURE_MISMATCH' ||
+          code === 'INVALID_URI' ||
+          code === 'NO_INSTALLER';
+        if (permanent) {
           removeFile(file);
           set({
             downloadStatus: 'idle',
             downloadedUri: null,
             progress: null,
-            error: 'download',
+            error: redownload ? 'download' : 'install',
           });
         } else {
           set({ error: 'install' });
@@ -355,6 +377,26 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
           error: get().error === 'permission' ? null : get().error,
         });
       }
+    },
+
+    async reset() {
+      abortDownload();
+      clearUpdateFiles();
+      await Promise.all([
+        settingsRepository.remove(LAST_CHECKED_KEY),
+        settingsRepository.remove(CACHED_RELEASE_KEY),
+      ]);
+      set({
+        currentVersion: currentAppVersion(),
+        checkStatus: 'idle',
+        update: null,
+        downloadStatus: 'idle',
+        progress: null,
+        downloadedUri: null,
+        error: null,
+        permissionNeeded: false,
+        lastCheckedAt: null,
+      });
     },
   };
 });

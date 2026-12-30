@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compareAppVersions,
+  isAllowedAppUpdateAssetUrl,
   isNewerAppVersion,
   normalizeAppVersion,
   parseLatestAppRelease,
+  parseStoredAppRelease,
   selectAppUpdateAsset,
   updateAssetFilename,
 } from './app-update';
+
+const downloadUrl = (name: string) =>
+  `https://github.com/DegenDev-Prime/master-reader/releases/download/v0.7.0/${name}`;
+const digest = (char: string) => `sha256:${char.repeat(64)}`;
 
 const RELEASE = {
   tag_name: 'v0.7.0',
@@ -18,23 +24,27 @@ const RELEASE = {
   assets: [
     {
       name: 'master-reader-0.7.0.apk',
-      browser_download_url: 'https://github.com/example/master-reader-0.7.0.apk',
+      browser_download_url: downloadUrl('master-reader-0.7.0.apk'),
       size: 250_000_000,
+      digest: digest('a'),
     },
     {
       name: 'master-reader-0.7.0-arm64-v8a.apk',
-      browser_download_url: 'https://github.com/example/master-reader-0.7.0-arm64-v8a.apk',
+      browser_download_url: downloadUrl('master-reader-0.7.0-arm64-v8a.apk'),
       size: 75_000_000,
+      digest: digest('b'),
     },
     {
       name: 'master-reader-0.7.0-armeabi-v7a.apk',
-      browser_download_url: 'https://github.com/example/master-reader-0.7.0-armeabi-v7a.apk',
+      browser_download_url: downloadUrl('master-reader-0.7.0-armeabi-v7a.apk'),
       size: 60_000_000,
+      digest: digest('c'),
     },
     {
       name: 'checksums.txt',
-      browser_download_url: 'https://github.com/example/checksums.txt',
+      browser_download_url: downloadUrl('checksums.txt'),
       size: 100,
+      digest: null,
     },
   ],
 };
@@ -61,7 +71,7 @@ describe('app version comparisons', () => {
 });
 
 describe('parseLatestAppRelease', () => {
-  it('maps a GitHub release payload', () => {
+  it('maps a GitHub release payload with asset digests', () => {
     expect(parseLatestAppRelease(RELEASE)).toEqual({
       version: '0.7.0',
       tag: 'v0.7.0',
@@ -72,23 +82,27 @@ describe('parseLatestAppRelease', () => {
       assets: [
         {
           name: 'master-reader-0.7.0.apk',
-          url: 'https://github.com/example/master-reader-0.7.0.apk',
+          url: downloadUrl('master-reader-0.7.0.apk'),
           size: 250_000_000,
+          sha256: 'a'.repeat(64),
         },
         {
           name: 'master-reader-0.7.0-arm64-v8a.apk',
-          url: 'https://github.com/example/master-reader-0.7.0-arm64-v8a.apk',
+          url: downloadUrl('master-reader-0.7.0-arm64-v8a.apk'),
           size: 75_000_000,
+          sha256: 'b'.repeat(64),
         },
         {
           name: 'master-reader-0.7.0-armeabi-v7a.apk',
-          url: 'https://github.com/example/master-reader-0.7.0-armeabi-v7a.apk',
+          url: downloadUrl('master-reader-0.7.0-armeabi-v7a.apk'),
           size: 60_000_000,
+          sha256: 'c'.repeat(64),
         },
         {
           name: 'checksums.txt',
-          url: 'https://github.com/example/checksums.txt',
+          url: downloadUrl('checksums.txt'),
           size: 100,
+          sha256: '',
         },
       ],
     });
@@ -99,6 +113,52 @@ describe('parseLatestAppRelease', () => {
     expect(parseLatestAppRelease({ ...RELEASE, prerelease: true })).toBeNull();
     expect(parseLatestAppRelease({ ...RELEASE, assets: 'bad' })).toBeNull();
     expect(parseLatestAppRelease(null)).toBeNull();
+  });
+
+  it('rejects releases whose page or assets are not on the expected GitHub release', () => {
+    expect(
+      parseLatestAppRelease({
+        ...RELEASE,
+        html_url: 'https://github.com/someone/else/releases/tag/v0.7.0',
+      }),
+    ).toBeNull();
+    const release = parseLatestAppRelease({
+      ...RELEASE,
+      assets: [
+        ...RELEASE.assets,
+        {
+          name: 'evil.apk',
+          browser_download_url: 'https://attacker.example/evil.apk',
+          size: 10,
+          digest: digest('d'),
+        },
+      ],
+    });
+    expect(release?.assets.map((asset) => asset.name)).not.toContain('evil.apk');
+    expect(
+      isAllowedAppUpdateAssetUrl(
+        'http://github.com/DegenDev-Prime/master-reader/releases/download/x.apk',
+      ),
+    ).toBe(false);
+    expect(isAllowedAppUpdateAssetUrl(downloadUrl('x.apk'))).toBe(true);
+  });
+
+  it('re-validates cached releases and rejects forged cache entries', () => {
+    const parsed = parseLatestAppRelease(RELEASE)!;
+    expect(parseStoredAppRelease(parsed)).toEqual(parsed);
+    expect(
+      parseStoredAppRelease({
+        ...parsed,
+        assets: [{ ...parsed.assets[0], url: 'https://attacker.example/evil.apk' }],
+      }),
+    ).toBeNull();
+    expect(
+      parseStoredAppRelease({
+        ...parsed,
+        assets: [{ ...parsed.assets[0], sha256: '' }],
+      }),
+    ).toBeNull();
+    expect(parseStoredAppRelease({ ...parsed, version: '999.0.0' })).toBeNull();
   });
 });
 
@@ -119,23 +179,47 @@ describe('selectAppUpdateAsset', () => {
     expect(selectAppUpdateAsset(assets, '0.7.0', [])?.name).toBe('master-reader-0.7.0.apk');
   });
 
-  it('returns null when there is no APK asset', () => {
+  it('does not pick an APK for a different ABI when no universal exists', () => {
+    const abiOnly = assets.filter((asset) => asset.name.includes('-arm64-v8a'));
+    expect(selectAppUpdateAsset(abiOnly, '0.7.0', ['x86_64'])).toBeNull();
+  });
+
+  it('returns null when there is no usable APK asset', () => {
     expect(selectAppUpdateAsset([], '0.7.0', ['arm64-v8a'])).toBeNull();
     expect(
       selectAppUpdateAsset(
-        [{ name: 'notes.txt', url: 'https://example.test/notes.txt', size: 10 }],
+        [{ name: 'notes.txt', url: downloadUrl('notes.txt'), size: 10, sha256: '' }],
+        '0.7.0',
+        ['arm64-v8a'],
+      ),
+    ).toBeNull();
+    expect(
+      selectAppUpdateAsset(
+        [
+          {
+            name: 'master-reader-0.7.0-arm64-v8a.apk',
+            url: downloadUrl('master-reader-0.7.0-arm64-v8a.apk'),
+            size: 10,
+            sha256: '',
+          },
+        ],
         '0.7.0',
         ['arm64-v8a'],
       ),
     ).toBeNull();
   });
 
-  it('falls back to any APK if the release uses a different filename pattern', () => {
+  it('falls back to any unclassified APK if the release uses a different filename pattern', () => {
     expect(
       selectAppUpdateAsset(
         [
-          { name: 'custom-app.apk', url: 'https://example.test/custom.apk', size: 10 },
-          { name: 'checksums.txt', url: 'https://example.test/checksums.txt', size: 2 },
+          {
+            name: 'custom-app.apk',
+            url: downloadUrl('custom-app.apk'),
+            size: 10,
+            sha256: 'e'.repeat(64),
+          },
+          { name: 'checksums.txt', url: downloadUrl('checksums.txt'), size: 2, sha256: '' },
         ],
         '0.7.0',
         ['arm64-v8a'],

@@ -96,7 +96,9 @@ export default function AboutSettingsScreen() {
             right={
               <Button
                 variant="secondary"
-                title={checkStatus === 'checking' ? t('appUpdate.checking') : t('common.run')}
+                title={
+                  checkStatus === 'checking' ? t('appUpdate.checking') : t('appUpdate.checkNow')
+                }
                 loading={checkStatus === 'checking'}
                 disabled={downloadStatus === 'downloading'}
                 onPress={() => void check({ force: true })}

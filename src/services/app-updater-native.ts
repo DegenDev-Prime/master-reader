@@ -4,7 +4,7 @@ export type AppUpdaterNativeModule = {
   getSupportedAbis(): string[];
   canRequestPackageInstalls(): boolean;
   openInstallSettings(): boolean;
-  installApk(contentUri: string): Promise<void>;
+  installApk(contentUri: string, sha256: string): Promise<void>;
 };
 
 let cached: AppUpdaterNativeModule | null | undefined;

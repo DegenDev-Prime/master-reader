@@ -715,7 +715,7 @@
     "install": "Install update",
     "permission": "Allow installs from this app in Android settings, then come back and tap Install again.",
     "errors": {
-      "offline": "Turn off offline mode to check for updates.",
+      "offline": "Turn off offline mode and try again.",
       "check": "Could not check for updates.",
       "no-asset": "No APK for this device was found in the release.",
       "download": "The update download failed.",

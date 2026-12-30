@@ -9,8 +9,11 @@ import {
 } from '@/services/app-updates';
 import { getAppUpdaterModule } from '@/services/app-updater-native';
 import {
+  isAllowedAppUpdateAssetUrl,
   isNewerAppVersion,
+  parseStoredAppRelease,
   updateAssetFilename,
+  type AppUpdateAsset,
   type AppUpdateRelease,
   type AvailableAppUpdate,
 } from '@/utils/app-update';
@@ -50,6 +53,7 @@ type AppUpdateState = {
 };
 
 let downloadController: AbortController | null = null;
+let checkInFlight = false;
 
 function updateDirectory(): Directory {
   return new Directory(Paths.cache, UPDATE_DIRECTORY);
@@ -67,25 +71,35 @@ function removeFile(file: File): void {
   }
 }
 
-function isCachedRelease(value: unknown): value is AppUpdateRelease {
-  if (!value || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.version === 'string' &&
-    typeof record.tag === 'string' &&
-    typeof record.htmlUrl === 'string' &&
-    Array.isArray(record.assets)
-  );
+function clearUpdateFiles(keep?: File): void {
+  try {
+    const directory = updateDirectory();
+    if (!directory.exists) return;
+    for (const item of directory.list()) {
+      if (item instanceof File && item.uri !== keep?.uri) removeFile(item);
+    }
+  } catch {
+    // Cache cleanup is best-effort.
+  }
+}
+
+function sameAsset(a: AppUpdateAsset, b: AppUpdateAsset): boolean {
+  return a.name === b.name && a.url === b.url && a.size === b.size && a.sha256 === b.sha256;
 }
 
 export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
   const applyRelease = (release: AppUpdateRelease, lastCheckedAt?: number | null) => {
     const currentVersion = currentAppVersion();
     if (!isNewerAppVersion(release.version, currentVersion)) {
+      clearUpdateFiles();
       set({
         currentVersion,
         checkStatus: 'up-to-date',
         update: null,
+        downloadStatus: 'idle',
+        progress: null,
+        downloadedUri: null,
+        permissionNeeded: false,
         lastCheckedAt: lastCheckedAt ?? get().lastCheckedAt,
         error: null,
       });
@@ -97,6 +111,10 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
         currentVersion,
         checkStatus: 'error',
         update: null,
+        downloadStatus: 'idle',
+        progress: null,
+        downloadedUri: null,
+        permissionNeeded: false,
         error: 'no-asset',
         lastCheckedAt: lastCheckedAt ?? get().lastCheckedAt,
       });
@@ -104,15 +122,34 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
     }
 
     const previous = get().update;
-    const sameVersion = previous?.version === update.version;
+    const sameUpdate = previous !== null && sameAsset(previous.asset, update.asset);
+    const file = updateFileFor(update);
+    if (!sameUpdate) clearUpdateFiles(file);
+
+    const cached = file.exists && file.size === update.asset.size;
+    let downloadStatus = sameUpdate ? get().downloadStatus : 'idle';
+    let progress = sameUpdate ? get().progress : null;
+    let downloadedUri = sameUpdate ? get().downloadedUri : null;
+    if (cached) {
+      downloadStatus = 'ready';
+      progress = { received: file.size, total: update.asset.size };
+      downloadedUri = file.uri;
+    } else if (downloadStatus === 'ready') {
+      removeFile(file);
+      downloadStatus = 'idle';
+      progress = null;
+      downloadedUri = null;
+    }
+
     set({
       currentVersion,
       checkStatus: 'available',
       update,
-      downloadStatus: sameVersion ? get().downloadStatus : 'idle',
-      progress: sameVersion ? get().progress : null,
-      downloadedUri: sameVersion ? get().downloadedUri : null,
-      error: sameVersion ? get().error : null,
+      downloadStatus,
+      progress,
+      downloadedUri,
+      permissionNeeded: sameUpdate ? get().permissionNeeded : false,
+      error: null,
       lastCheckedAt: lastCheckedAt ?? get().lastCheckedAt,
     });
   };
@@ -129,69 +166,88 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
     lastCheckedAt: null,
 
     async check(options = {}) {
-      if (get().checkStatus === 'checking' || get().downloadStatus === 'downloading') return;
-      const force = options.force === true;
-      const now = Date.now();
+      if (checkInFlight || get().downloadStatus === 'downloading') return;
+      checkInFlight = true;
+      try {
+        const force = options.force === true;
+        const now = Date.now();
+        const [rawLastChecked, rawCached] = await Promise.all([
+          settingsRepository.get<unknown>(LAST_CHECKED_KEY),
+          settingsRepository.get<unknown>(CACHED_RELEASE_KEY),
+        ]);
+        const lastChecked = typeof rawLastChecked === 'number' ? rawLastChecked : null;
+        const cached = parseStoredAppRelease(rawCached);
+        if (cached) applyRelease(cached, lastChecked);
 
-      if (!force) {
-        const lastChecked = await settingsRepository.get<number>(LAST_CHECKED_KEY);
-        if (typeof lastChecked === 'number' && now - lastChecked < CHECK_INTERVAL_MS) {
-          const cached = await settingsRepository.get<unknown>(CACHED_RELEASE_KEY);
-          if (isCachedRelease(cached)) {
-            applyRelease(cached, lastChecked);
-          } else {
-            set({ lastCheckedAt: lastChecked });
-          }
+        if (!force && lastChecked !== null && now - lastChecked < CHECK_INTERVAL_MS) {
+          if (!cached) set({ lastCheckedAt: lastChecked });
           return;
         }
-      }
 
-      if (useSettingsStore.getState().settings.offlineMode) {
-        set({ checkStatus: 'error', error: 'offline' });
-        return;
-      }
+        if (useSettingsStore.getState().settings.offlineMode) {
+          set({ checkStatus: cached ? get().checkStatus : 'error', error: 'offline' });
+          return;
+        }
 
-      set({ checkStatus: 'checking', error: null });
-      try {
-        const release = await fetchLatestAppUpdate();
-        const checkedAt = Date.now();
-        await Promise.all([
-          settingsRepository.set(LAST_CHECKED_KEY, checkedAt),
-          settingsRepository.set(CACHED_RELEASE_KEY, release),
-        ]);
-        applyRelease(release, checkedAt);
-      } catch {
-        set({ checkStatus: 'error', error: 'check' });
+        set({ checkStatus: 'checking', error: null });
+        try {
+          const release = await fetchLatestAppUpdate();
+          const checkedAt = Date.now();
+          await Promise.all([
+            settingsRepository.set(LAST_CHECKED_KEY, checkedAt),
+            settingsRepository.set(CACHED_RELEASE_KEY, release),
+          ]);
+          applyRelease(release, checkedAt);
+        } catch {
+          set({ checkStatus: 'error', error: 'check' });
+        }
+      } finally {
+        checkInFlight = false;
       }
     },
 
     async download() {
       const update = get().update;
       if (!update || get().downloadStatus === 'downloading') return;
+      if (
+        !isAllowedAppUpdateAssetUrl(update.asset.url) ||
+        !/^[0-9a-f]{64}$/.test(update.asset.sha256)
+      ) {
+        set({ downloadStatus: 'error', progress: null, downloadedUri: null, error: 'no-asset' });
+        return;
+      }
 
       const directory = updateDirectory();
       directory.create({ intermediates: true, idempotent: true });
       const file = updateFileFor(update);
       const expectedSize = update.asset.size;
 
-      if (file.exists && file.size > 0 && (expectedSize <= 0 || file.size === expectedSize)) {
+      if (file.exists && file.size === expectedSize) {
+        clearUpdateFiles(file);
         set({
           downloadStatus: 'ready',
           downloadedUri: file.uri,
-          progress: { received: file.size, total: expectedSize > 0 ? expectedSize : file.size },
+          progress: { received: file.size, total: expectedSize },
           error: null,
         });
         return;
       }
 
+      if (useSettingsStore.getState().settings.offlineMode) {
+        set({ downloadStatus: 'idle', progress: null, downloadedUri: null, error: 'offline' });
+        return;
+      }
+
       removeFile(file);
+      clearUpdateFiles(file);
       const controller = new AbortController();
       downloadController = controller;
       set({
         downloadStatus: 'downloading',
-        progress: { received: 0, total: expectedSize > 0 ? expectedSize : null },
+        progress: { received: 0, total: expectedSize },
         error: null,
         downloadedUri: null,
+        permissionNeeded: false,
       });
 
       try {
@@ -202,21 +258,18 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
             set({
               progress: {
                 received: bytesWritten,
-                total: totalBytes >= 0 ? totalBytes : expectedSize > 0 ? expectedSize : null,
+                total: totalBytes >= 0 ? totalBytes : expectedSize,
               },
             });
           },
         });
-        if (!downloaded?.exists || downloaded.size <= 0) {
-          throw new Error('The update download was empty.');
+        if (!downloaded?.exists || downloaded.size !== expectedSize) {
+          throw new Error('The update download size did not match the release asset.');
         }
         set({
           downloadStatus: 'ready',
           downloadedUri: downloaded.uri,
-          progress: {
-            received: downloaded.size,
-            total: expectedSize > 0 ? expectedSize : downloaded.size,
-          },
+          progress: { received: downloaded.size, total: expectedSize },
         });
       } catch {
         removeFile(file);
@@ -241,7 +294,8 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
 
     async install() {
       const uri = get().downloadedUri;
-      if (!uri) return;
+      const update = get().update;
+      if (!uri || !update) return;
       const module = getAppUpdaterModule();
       if (!module) {
         set({ error: 'unsupported' });
@@ -260,13 +314,17 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
       }
 
       if (!module.canRequestPackageInstalls()) {
-        module.openInstallSettings();
-        set({ permissionNeeded: true, error: 'permission' });
+        const opened = module.openInstallSettings();
+        set(
+          opened
+            ? { permissionNeeded: true, error: 'permission' }
+            : { permissionNeeded: false, error: 'install' },
+        );
         return;
       }
 
       try {
-        await module.installApk(file.contentUri);
+        await module.installApk(file.contentUri, update.asset.sha256);
         set({ permissionNeeded: false, error: null });
       } catch {
         set({ error: 'install' });

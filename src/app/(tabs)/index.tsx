@@ -2,7 +2,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import { t } from '@/i18n';
 import { Cover } from '@/components/ui/cover';
@@ -11,16 +22,34 @@ import { Chip } from '@/components/ui/chip';
 import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
 import { LoadingView } from '@/components/ui/loading';
+import { OptionSheet } from '@/components/ui/option-sheet';
 import { Screen } from '@/components/ui/screen';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { ThemedText } from '@/components/themed-text';
-import { MinTouchTarget, Spacing } from '@/constants/theme';
-import { libraryRepository, type LibraryNovel } from '@/db/repositories/library';
+import { MinTouchTarget, Radius, Spacing } from '@/constants/theme';
+import {
+  libraryRepository,
+  libraryShelvesRepository,
+  type LibraryNovel,
+} from '@/db/repositories/library';
 import { useTheme } from '@/hooks/use-theme';
+import { READING_STATUSES, type LibraryShelf, type ReadingStatus } from '@/models/story';
 import type { LibraryView } from '@/services/settings';
 import { useSettingsStore } from '@/stores/settings';
 
-type Filter = 'all' | 'reading' | 'unread' | 'downloaded';
+type Filter = 'all' | 'in_progress' | 'unread' | 'downloaded' | ReadingStatus;
+
+const STATUS_FILTER_ICON: Record<ReadingStatus, keyof typeof Ionicons.glyphMap> = {
+  reading: 'book-outline',
+  planned: 'bookmark-outline',
+  completed: 'checkmark-done-outline',
+  on_hold: 'pause-outline',
+  dropped: 'arrow-down-circle-outline',
+};
+
+function statusLabel(status: ReadingStatus): string {
+  return t(`library.status.${status}`);
+}
 
 export default function LibraryScreen() {
   const { width } = useWindowDimensions();
@@ -29,13 +58,25 @@ export default function LibraryScreen() {
   const setSetting = useSettingsStore((state) => state.setSetting);
 
   const [items, setItems] = useState<LibraryNovel[]>([]);
+  const [shelves, setShelves] = useState<LibraryShelf[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
+  /** Custom shelf filter; null means no shelf is selected. */
+  const [shelfFilterId, setShelfFilterId] = useState<string | null>(null);
+
+  const [actionItem, setActionItem] = useState<LibraryNovel | null>(null);
+  const [actionSheet, setActionSheet] = useState<'none' | 'main' | 'status' | 'shelves'>('none');
+  const [shelfEditor, setShelfEditor] = useState<{ shelf: LibraryShelf | null } | null>(null);
+  const [shelfName, setShelfName] = useState('');
 
   const load = useCallback(async () => {
-    const list = await libraryRepository.listNovels();
+    const [list, shelfList] = await Promise.all([
+      libraryRepository.listNovels(),
+      libraryShelvesRepository.listShelves(),
+    ]);
     setItems(list);
+    setShelves(shelfList);
     setLoading(false);
   }, []);
 
@@ -51,15 +92,33 @@ export default function LibraryScreen() {
     setRefreshing(false);
   }, [load]);
 
+  const selectFilter = useCallback((next: Filter) => {
+    setFilter(next);
+    setShelfFilterId(null);
+  }, []);
+
+  const selectShelf = useCallback((shelfId: string | null) => {
+    setShelfFilterId(shelfId);
+    setFilter('all');
+  }, []);
+
+  const clearFilters = useCallback(() => {
+    setFilter('all');
+    setShelfFilterId(null);
+  }, []);
+
   const filtered = useMemo(() => {
+    const shelf = shelfFilterId ? shelves.find((entry) => entry.id === shelfFilterId) : null;
     return items.filter((item) => {
       if (!item.novel) return false;
-      if (filter === 'reading') return item.progress != null;
+      if (shelf && !item.shelfIds.includes(shelf.id)) return false;
+      if (filter === 'all') return true;
+      if (filter === 'in_progress') return item.progress != null;
       if (filter === 'unread') return item.counts.read < item.counts.total;
       if (filter === 'downloaded') return item.counts.downloaded > 0;
-      return true;
+      return item.entry.status === filter;
     });
-  }, [filter, items]);
+  }, [filter, items, shelfFilterId, shelves]);
 
   const hero = useMemo(() => {
     return items.find((item) => item.novel && item.progress?.chapterId) ?? null;
@@ -93,6 +152,46 @@ export default function LibraryScreen() {
     });
   }, []);
 
+  const applyStatus = useCallback(
+    async (status: ReadingStatus) => {
+      if (actionItem?.novel) {
+        await libraryRepository.setStatus(
+          actionItem.entry.sourceId,
+          actionItem.entry.storyId,
+          status,
+        );
+      }
+      setActionSheet('none');
+      setActionItem(null);
+      await load();
+    },
+    [actionItem, load],
+  );
+
+  const toggleShelfMembership = useCallback(
+    async (shelfId: string) => {
+      if (!actionItem) return;
+      const current = new Set(actionItem.shelfIds);
+      if (current.has(shelfId)) {
+        await libraryShelvesRepository.removeStoryFromShelf(
+          shelfId,
+          actionItem.entry.sourceId,
+          actionItem.entry.storyId,
+        );
+        current.delete(shelfId);
+      } else {
+        await libraryShelvesRepository.addStoryToShelf(
+          shelfId,
+          actionItem.entry.sourceId,
+          actionItem.entry.storyId,
+        );
+        current.add(shelfId);
+      }
+      setActionItem({ ...actionItem, shelfIds: [...current] });
+    },
+    [actionItem],
+  );
+
   const remove = useCallback(
     (item: LibraryNovel) => {
       if (!item.novel) return;
@@ -109,6 +208,49 @@ export default function LibraryScreen() {
     },
     [load],
   );
+
+  const submitShelfEditor = useCallback(async () => {
+    const name = shelfName.trim();
+    if (!name) return;
+    if (shelfEditor?.shelf) {
+      await libraryShelvesRepository.renameShelf(shelfEditor.shelf.id, name);
+    } else {
+      await libraryShelvesRepository.createShelf(name);
+    }
+    setShelfEditor(null);
+    setShelfName('');
+    await load();
+  }, [shelfEditor, shelfName, load]);
+
+  const deleteShelf = useCallback(
+    (shelf: LibraryShelf) => {
+      Alert.alert(
+        t('library.deleteShelfTitle', { name: shelf.name }),
+        t('library.deleteShelfMessage'),
+        [
+          { text: t('common.cancel'), style: 'cancel' },
+          {
+            text: t('common.remove'),
+            style: 'destructive',
+            onPress: () => {
+              void libraryShelvesRepository
+                .removeShelf(shelf.id)
+                .then(() => {
+                  if (shelfFilterId === shelf.id) setShelfFilterId(null);
+                })
+                .then(load);
+            },
+          },
+        ],
+      );
+    },
+    [shelfFilterId, load],
+  );
+
+  const openShelfEditor = useCallback((shelf: LibraryShelf | null) => {
+    setShelfName(shelf?.name ?? '');
+    setShelfEditor({ shelf });
+  }, []);
 
   const columns = width >= 700 ? 5 : width >= 500 ? 4 : 3;
   const cellWidth = Math.floor(
@@ -136,24 +278,57 @@ export default function LibraryScreen() {
       >
         <Chip
           label={t('library.filterAll')}
-          selected={filter === 'all'}
-          onPress={() => setFilter('all')}
+          selected={filter === 'all' && shelfFilterId == null}
+          onPress={() => selectFilter('all')}
         />
         <Chip
-          label={t('library.filterReading')}
-          selected={filter === 'reading'}
-          onPress={() => setFilter('reading')}
+          label={t('library.filterInProgress')}
+          selected={filter === 'in_progress'}
+          onPress={() => selectFilter('in_progress')}
         />
         <Chip
           label={t('library.filterUnread')}
           selected={filter === 'unread'}
-          onPress={() => setFilter('unread')}
+          onPress={() => selectFilter('unread')}
         />
         <Chip
           label={t('library.filterDownloaded')}
           selected={filter === 'downloaded'}
-          onPress={() => setFilter('downloaded')}
+          onPress={() => selectFilter('downloaded')}
         />
+        {READING_STATUSES.map((status) => (
+          <Chip
+            key={status}
+            label={statusLabel(status)}
+            icon={STATUS_FILTER_ICON[status]}
+            selected={filter === status}
+            onPress={() => selectFilter(status)}
+          />
+        ))}
+      </ScrollView>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filters}
+      >
+        <Chip
+          label={t('library.newShelf')}
+          icon="add"
+          onPress={() => openShelfEditor(null)}
+          accessibilityLabel={t('library.newShelf')}
+        />
+        {shelves.map((shelf) => (
+          <Chip
+            key={shelf.id}
+            label={shelf.name}
+            icon="library-outline"
+            role="radio"
+            selected={shelfFilterId === shelf.id}
+            onPress={() => selectShelf(shelf.id)}
+            onLongPress={() => openShelfEditor(shelf)}
+            accessibilityLabel={`${t('library.shelves')} ${shelf.name}`}
+          />
+        ))}
       </ScrollView>
     </View>
   );
@@ -174,6 +349,11 @@ export default function LibraryScreen() {
               icon="download-outline"
               label={t('downloads.title')}
               onPress={() => router.push('/downloads')}
+            />
+            <IconButton
+              icon="library-outline"
+              label={t('library.manageShelvesTitle')}
+              onPress={() => setActionSheet('shelves')}
             />
           </>
         }
@@ -205,20 +385,7 @@ export default function LibraryScreen() {
           ListHeaderComponent={header}
           refreshing={refreshing}
           onRefresh={() => void refresh()}
-          ListEmptyComponent={
-            <EmptyState
-              icon="funnel-outline"
-              title={t('library.noMatchTitle')}
-              message={t('library.noMatchMessage')}
-              action={
-                <Button
-                  title={t('library.clearFilter')}
-                  variant="secondary"
-                  onPress={() => setFilter('all')}
-                />
-              }
-            />
-          }
+          ListEmptyComponent={<NoMatch onClear={clearFilters} />}
           renderItem={({ item: row }) => (
             <View style={styles.gridRow}>
               {row.map((item) => (
@@ -230,7 +397,10 @@ export default function LibraryScreen() {
                     item={item}
                     width={cellWidth}
                     onPress={() => openStory(item)}
-                    onLongPress={() => remove(item)}
+                    onLongPress={() => {
+                      setActionItem(item);
+                      setActionSheet('main');
+                    }}
                   />
                 </View>
               ))}
@@ -245,29 +415,195 @@ export default function LibraryScreen() {
           ListHeaderComponent={header}
           refreshing={refreshing}
           onRefresh={() => void refresh()}
-          ListEmptyComponent={
-            <EmptyState
-              icon="funnel-outline"
-              title={t('library.noMatchTitle')}
-              message={t('library.noMatchMessage')}
-              action={
-                <Button
-                  title={t('library.clearFilter')}
-                  variant="secondary"
-                  onPress={() => setFilter('all')}
-                />
-              }
-            />
-          }
+          ListEmptyComponent={<NoMatch onClear={clearFilters} />}
           ItemSeparatorComponent={() => (
             <View style={[styles.separator, { backgroundColor: theme.border }]} />
           )}
           renderItem={({ item }) => (
-            <ListRow item={item} onPress={() => openStory(item)} onLongPress={() => remove(item)} />
+            <ListRow
+              item={item}
+              onPress={() => openStory(item)}
+              onLongPress={() => {
+                setActionItem(item);
+                setActionSheet('main');
+              }}
+            />
           )}
         />
       )}
+
+      <OptionSheet
+        visible={actionSheet === 'main' && actionItem != null}
+        title={actionItem?.novel?.title ?? t('library.itemActions')}
+        value={null}
+        options={[
+          { value: 'status', label: t('library.setStatus'), icon: 'flag-outline' },
+          { value: 'shelves', label: t('library.shelvesSection'), icon: 'library-outline' },
+          { value: 'remove', label: t('library.removeFromLibrary'), icon: 'trash-outline' },
+        ]}
+        onSelect={(value) => {
+          if (value === 'status') {
+            setActionSheet('status');
+            return;
+          }
+          if (value === 'shelves') {
+            setActionSheet('shelves');
+            return;
+          }
+          setActionSheet('none');
+          if (actionItem) remove(actionItem);
+          setActionItem(null);
+        }}
+        onClose={() => {
+          setActionSheet('none');
+          setActionItem(null);
+        }}
+      />
+
+      <OptionSheet
+        visible={actionSheet === 'status' && actionItem != null}
+        title={t('library.setStatus')}
+        value={actionItem?.entry.status ?? null}
+        options={READING_STATUSES.map((status) => ({
+          value: status,
+          label: statusLabel(status),
+          icon: STATUS_FILTER_ICON[status],
+        }))}
+        onSelect={(value) => {
+          if (value) void applyStatus(value);
+        }}
+        onClose={() => {
+          setActionSheet('none');
+          setActionItem(null);
+        }}
+      />
+
+      <OptionSheet
+        visible={actionSheet === 'shelves' && actionItem != null}
+        title={t('library.shelvesSection')}
+        value={null}
+        options={shelves.map((shelf) => ({
+          value: shelf.id,
+          label: shelf.name,
+          icon: actionItem?.shelfIds.includes(shelf.id)
+            ? ('checkmark-circle' as const)
+            : ('ellipse-outline' as const),
+        }))}
+        onSelect={(value) => {
+          if (value) void toggleShelfMembership(value);
+        }}
+        onClose={() => {
+          setActionSheet('none');
+          setActionItem(null);
+          void load();
+        }}
+      />
+
+      <OptionSheet
+        visible={actionSheet === 'shelves' && actionItem == null}
+        title={t('library.manageShelvesTitle')}
+        value={null}
+        options={[
+          { value: '__create__', label: t('library.newShelf'), icon: 'add' },
+          ...shelves.map((shelf) => ({
+            value: shelf.id,
+            label: shelf.name,
+            icon: 'library-outline' as const,
+          })),
+          { value: '__done__', label: t('common.done'), icon: 'checkmark' },
+        ]}
+        onSelect={(value) => {
+          if (value === '__create__') {
+            openShelfEditor(null);
+            setActionSheet('none');
+            return;
+          }
+          if (value === '__done__') {
+            setActionSheet('none');
+            return;
+          }
+          const shelf = shelves.find((entry) => entry.id === value);
+          if (shelf) {
+            openShelfEditor(shelf);
+            setActionSheet('none');
+          }
+        }}
+        onClose={() => setActionSheet('none')}
+      />
+
+      <Modal
+        visible={shelfEditor != null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShelfEditor(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalRoot}
+        >
+          <Pressable
+            style={[styles.backdrop, { backgroundColor: theme.overlay }]}
+            onPress={() => setShelfEditor(null)}
+            importantForAccessibility="no"
+          />
+          <View
+            style={[
+              styles.shelfSheet,
+              { backgroundColor: theme.backgroundElevated, borderColor: theme.border },
+            ]}
+          >
+            <ThemedText type="heading">
+              {shelfEditor?.shelf ? t('library.renameShelf') : t('library.createShelf')}
+            </ThemedText>
+            <TextInput
+              autoFocus
+              value={shelfName}
+              onChangeText={setShelfName}
+              onSubmitEditing={() => void submitShelfEditor()}
+              placeholder={t('library.shelfNamePlaceholder')}
+              placeholderTextColor={theme.textMuted}
+              accessibilityLabel={t('library.shelfNameLabel')}
+              style={[styles.shelfInput, { borderColor: theme.borderStrong, color: theme.text }]}
+            />
+            {shelfEditor?.shelf ? (
+              <Button
+                title={t('library.deleteShelf')}
+                variant="danger"
+                icon="trash-outline"
+                onPress={() => {
+                  const shelf = shelfEditor.shelf as LibraryShelf;
+                  setShelfEditor(null);
+                  deleteShelf(shelf);
+                }}
+              />
+            ) : null}
+            <View style={styles.shelfActions}>
+              <Button
+                title={t('common.cancel')}
+                variant="secondary"
+                onPress={() => setShelfEditor(null)}
+              />
+              <Button
+                title={shelfEditor?.shelf ? t('library.saveShelf') : t('library.createShelf')}
+                disabled={!shelfName.trim()}
+                onPress={() => void submitShelfEditor()}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </Screen>
+  );
+}
+
+function NoMatch({ onClear }: { onClear: () => void }) {
+  return (
+    <EmptyState
+      icon="funnel-outline"
+      title={t('library.noMatchTitle')}
+      message={t('library.noMatchMessage')}
+      action={<Button title={t('library.clearFilter')} variant="secondary" onPress={onClear} />}
+    />
   );
 }
 
@@ -518,7 +854,7 @@ const styles = StyleSheet.create({
   filters: {
     flexDirection: 'row',
     gap: Spacing.two,
-    paddingBottom: Spacing.three,
+    paddingBottom: Spacing.two,
     paddingHorizontal: Spacing.three,
   },
   toggleGroup: {
@@ -541,4 +877,27 @@ const styles = StyleSheet.create({
   },
   listText: { flex: 1, gap: Spacing.half },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: 76 },
+  modalRoot: { flex: 1, justifyContent: 'center' },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  shelfSheet: {
+    borderRadius: Radius.medium,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: Spacing.three,
+    marginHorizontal: Spacing.four,
+    padding: Spacing.four,
+  },
+  shelfInput: {
+    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: MinTouchTarget,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.two,
+    borderRadius: Radius.small,
+  },
+  shelfActions: { flexDirection: 'row', gap: Spacing.two },
 });

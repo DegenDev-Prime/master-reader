@@ -12,9 +12,8 @@ import { Screen } from '@/components/ui/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { chapterDownloadsRepository } from '@/db/repositories/chapter-downloads';
-import { chapterRepository } from '@/db/repositories/chapters';
-import { downloadsRepository } from '@/db/repositories/downloads';
 import { libraryRepository, type LibraryNovel } from '@/db/repositories/library';
+import { removeNovelDownloads } from '@/services/chapter-downloads';
 import { useTheme } from '@/hooks/use-theme';
 import { formatBytes } from '@/utils/format';
 import { useBackToParent } from '@/navigation/use-parent-back';
@@ -75,9 +74,7 @@ export default function DownloadsScreen() {
             style: 'destructive',
             onPress: () => {
               void (async () => {
-                await chapterDownloadsRepository.remove(row.novel!.sourceId, row.novel!.id);
-                await chapterRepository.removeContent(row.novel!.sourceId, row.novel!.id);
-                await downloadsRepository.remove(row.novel!.sourceId, row.novel!.id);
+                await removeNovelDownloads(row.novel!.sourceId, row.novel!.id);
                 await load();
               })();
             },

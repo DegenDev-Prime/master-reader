@@ -16,6 +16,7 @@ export type ChipProps = {
   selected?: boolean;
   disabled?: boolean;
   onPress?: () => void;
+  onLongPress?: () => void;
   icon?: keyof typeof Ionicons.glyphMap;
   /** Announced instead of the default button role; use "radio" inside a labelled group. */
   role?: AccessibilityRole;
@@ -29,6 +30,7 @@ export function Chip({
   selected,
   disabled,
   onPress,
+  onLongPress,
   icon,
   role,
   accessibilityLabel,
@@ -41,6 +43,7 @@ export function Chip({
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
+      onLongPress={disabled ? undefined : onLongPress}
       accessibilityRole={role ?? 'button'}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected: Boolean(selected), disabled: Boolean(disabled) }}

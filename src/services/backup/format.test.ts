@@ -21,7 +21,9 @@ const envelope: BackupEnvelope = {
   device: 'test-device',
   data: {
     levels: ['meta'],
-    library: [{ sourceId: 'literotica', storyId: '1', addedAt: 1, isUnread: true }],
+    library: [
+      { sourceId: 'literotica', storyId: '1', addedAt: 1, isUnread: true, status: 'reading' },
+    ],
     stories: [{ sourceId: 'literotica', id: '1', title: 'A Tale', flags: {} }],
     progress: [],
     history: [],

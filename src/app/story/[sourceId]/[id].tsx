@@ -24,15 +24,13 @@ import { Screen } from '@/components/ui/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { chapterReadsRepository, chapterRepository } from '@/db/repositories/chapters';
-import { chapterDownloadsRepository } from '@/db/repositories/chapter-downloads';
-import { downloadsRepository } from '@/db/repositories/downloads';
 import { libraryRepository } from '@/db/repositories/library';
 import { novelRepository } from '@/db/repositories/novels';
 import { progressRepository } from '@/db/repositories/progress';
 import type { Novel, NovelStatus } from '@/models/novel';
 import type { ReadingProgress } from '@/models/story';
 import { getSource } from '@/services/source-manager';
-import { downloadChapterRange } from '@/services/chapter-downloads';
+import { downloadChapterRange, removeNovelDownloads } from '@/services/chapter-downloads';
 import { syncNovel } from '@/services/novel-catalog';
 import { useSettingsStore } from '@/stores/settings';
 import { useLibraryStore } from '@/stores/library';
@@ -199,7 +197,7 @@ export default function StoryScreen() {
           style: 'destructive',
           onPress: () => {
             void (async () => {
-              await chapterDownloadsRemove(sourceId, storyId);
+              await removeNovelDownloads(sourceId, storyId);
               await libraryRepository.remove(sourceId, storyId);
               setInLibrary(false);
               setDownloaded(0);
@@ -615,12 +613,6 @@ function getSourceName(sourceId: string): string {
   } catch {
     return sourceId;
   }
-}
-
-async function chapterDownloadsRemove(sourceId: string, novelId: string): Promise<void> {
-  await chapterDownloadsRepository.remove(sourceId, novelId);
-  await chapterRepository.removeContent(sourceId, novelId);
-  await downloadsRepository.remove(sourceId, novelId);
 }
 
 const styles = StyleSheet.create({

@@ -79,7 +79,6 @@ export default function ChaptersScreen() {
   const insets = useSafeAreaInsets();
   const listRef = useRef<FlatList<ChapterListItem>>(null);
   const didScroll = useRef(false);
-  const filteredRef = useRef<ChapterListItem[]>([]);
 
   const sortKey = sourceId && id ? chapterSortKey(sourceId, id) : '';
   const storedSortPreference = useSettingsStore((state) =>
@@ -110,6 +109,7 @@ export default function ChaptersScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
   const [jumpText, setJumpText] = useState('');
+  const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
   const [selected, setSelected] = useState<ChapterListItem | null>(null);
 
   const updateSort = useCallback(
@@ -222,8 +222,15 @@ export default function ChaptersScreen() {
   const currentIndex = displayChapters.findIndex((chapter) => chapter.id === currentId);
 
   useEffect(() => {
-    filteredRef.current = displayChapters;
-  }, [displayChapters]);
+    if (!jumpTargetId) return;
+    const index = displayChapters.findIndex((chapter) => chapter.id === jumpTargetId);
+    if (index < 0) return;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToIndex({ index, viewPosition: 0.35, animated: true });
+      setJumpTargetId(null);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [jumpTargetId, displayChapters]);
 
   useEffect(() => {
     if (didScroll.current || currentIndex < 0 || currentIndex >= displayChapters.length) return;
@@ -341,13 +348,20 @@ export default function ChaptersScreen() {
     [sourceId, id, refresh, load],
   );
 
+  const maxChapterNumber = useMemo(
+    () =>
+      chapters.reduce((max, chapter) => Math.max(max, chapter.number ?? chapter.position + 1), 0),
+    [chapters],
+  );
+
   const jump = useCallback(() => {
     const wanted = Number(jumpText.trim());
-    if (!Number.isFinite(wanted) || wanted < 1 || wanted > chapters.length) return;
+    if (!Number.isFinite(wanted) || wanted < 1 || wanted > maxChapterNumber) return;
 
-    let target = chapters[0];
+    const pool = sortPref.mode === 'series' && activeGroup ? activeGroup.chapters : chapters;
+    let target = pool[0];
     let best = Number.POSITIVE_INFINITY;
-    for (const chapter of chapters) {
+    for (const chapter of pool) {
       const number = chapter.number ?? chapter.position + 1;
       const distance = Math.abs(number - wanted);
       if (distance < best) {
@@ -369,16 +383,14 @@ export default function ChaptersScreen() {
           : null;
       setActiveSeries(group?.key ?? null);
     }
-    const targetId = target.id;
-    setTimeout(() => {
-      const index = filteredRef.current.findIndex((chapter) => chapter.id === targetId);
-      if (index < 0) return;
-      listRef.current?.scrollToIndex({ index, viewPosition: 0.35, animated: true });
-    }, 80);
-  }, [jumpText, chapters, sortPref, setActiveSeries]);
+    setJumpTargetId(target.id);
+  }, [activeGroup, chapters, jumpText, maxChapterNumber, setActiveSeries, sortPref]);
 
-  const currentNumber = progress?.chapterId
-    ? (chapters.find((chapter) => chapter.id === progress.chapterId)?.number ?? null)
+  const currentChapter = progress?.chapterId
+    ? chapters.find((chapter) => chapter.id === progress.chapterId)
+    : null;
+  const currentNumber = currentChapter
+    ? (currentChapter.number ?? currentChapter.position + 1)
     : null;
 
   if (loading) {
@@ -779,7 +791,7 @@ export default function ChaptersScreen() {
               style={[styles.jumpInput, { borderColor: theme.borderStrong, color: theme.text }]}
             />
             <ThemedText type="small" themeColor="textSecondary">
-              {t('chapters.jumpRange', { total: chapters.length })}
+              {t('chapters.jumpRange', { total: maxChapterNumber })}
             </ThemedText>
             <View style={styles.jumpActions}>
               <Button

@@ -99,33 +99,41 @@ function positiveNumber(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+/**
+ * Lexicographic order: volume index, then chapter number, then release date,
+ * then provider position. Numbered chapters always precede unnumbered posts
+ * so mixed feeds stay transitive (pairwise key switching can cycle).
+ */
 function compareSeriesChronology(
   a: ChapterOrderItem,
   b: ChapterOrderItem,
   direction: ChapterSortDirection,
 ) {
   const sign = directionSign(direction);
+
   const aVolumeIndex = a.volumeIndex ?? null;
   const bVolumeIndex = b.volumeIndex ?? null;
+  if (aVolumeIndex === null && bVolumeIndex !== null) return 1;
+  if (aVolumeIndex !== null && bVolumeIndex === null) return -1;
   if (aVolumeIndex !== null && bVolumeIndex !== null && aVolumeIndex !== bVolumeIndex) {
     return (aVolumeIndex - bVolumeIndex) * sign;
   }
 
   const aNumber = positiveNumber(a.number);
   const bNumber = positiveNumber(b.number);
+  if (aNumber === null && bNumber !== null) return 1;
+  if (aNumber !== null && bNumber === null) return -1;
   if (aNumber !== null && bNumber !== null && aNumber !== bNumber) {
     return (aNumber - bNumber) * sign;
   }
 
   const aDate = a.releasedAt ?? null;
   const bDate = b.releasedAt ?? null;
+  if (aDate === null && bDate !== null) return 1;
+  if (aDate !== null && bDate === null) return -1;
   if (aDate !== null && bDate !== null && aDate !== bDate) {
     return (aDate - bDate) * sign;
   }
-  if (aDate === null && bDate !== null) return 1;
-  if (aDate !== null && bDate === null) return -1;
-  if (aNumber !== null && bNumber === null) return -1;
-  if (aNumber === null && bNumber !== null) return 1;
 
   return a.position - b.position;
 }

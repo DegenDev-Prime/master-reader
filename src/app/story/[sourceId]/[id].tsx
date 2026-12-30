@@ -416,7 +416,7 @@ export default function StoryScreen() {
             <View style={styles.progressHeader}>
               <ThemedText type="small" themeColor="textSecondary">
                 {t('story.chapterOf', {
-                  chapter: current.number ?? current.position + 1,
+                  chapter: current.position + 1,
                   total,
                 })}
               </ThemedText>

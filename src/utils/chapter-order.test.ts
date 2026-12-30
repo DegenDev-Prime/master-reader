@@ -162,6 +162,20 @@ describe('groupChaptersBySeries', () => {
     expect(groups[0].chapters.map((item) => item.id)).toEqual(['b', 'a']);
   });
 
+  it('keeps a deterministic total order for numbered and unnumbered posts', () => {
+    const list = [
+      chapter('a', { position: 0, volume: 'Chrysalis', number: 2, releasedAt: 100 }),
+      chapter('c', { position: 1, volume: 'Chrysalis', number: null, releasedAt: 150 }),
+      chapter('b', { position: 2, volume: 'Chrysalis', number: 1, releasedAt: 200 }),
+    ];
+    expect(groupChaptersBySeries(list)[0].chapters.map((item) => item.id)).toEqual(['b', 'a', 'c']);
+    expect(groupChaptersBySeries(list, 'desc')[0].chapters.map((item) => item.id)).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+  });
+
   it('orders chapters by volumeIndex before chapter number when available', () => {
     const groups = groupChaptersBySeries([
       chapter('second', { volume: 'Part 1', volumeIndex: 1, number: 5 }),

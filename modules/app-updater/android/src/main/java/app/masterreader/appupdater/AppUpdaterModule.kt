@@ -173,7 +173,7 @@ class AppUpdaterModule : Module() {
         val packageManager = context.packageManager
         val flags = packageFlags()
         val archiveInfo = packageManager.getPackageArchiveInfo(canonicalFile.absolutePath, flags)
-        if (archiveInfo?.packageName != context.packageName) {
+        if (archiveInfo == null || archiveInfo.packageName != context.packageName) {
           promise.reject("PACKAGE_MISMATCH", "The update is not for this app.", null)
           return@AsyncFunction
         }

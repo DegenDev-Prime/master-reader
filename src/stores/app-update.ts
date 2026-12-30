@@ -124,9 +124,13 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
     const previous = get().update;
     const sameUpdate = previous !== null && sameAsset(previous.asset, update.asset);
     const file = updateFileFor(update);
-    if (!sameUpdate) clearUpdateFiles(file);
+    if (!sameUpdate) clearUpdateFiles(previous === null ? file : undefined);
 
-    const cached = file.exists && file.size === update.asset.size;
+    // After a fresh launch there is no previous in-memory update, so an
+    // existing file may be reconciled from the cached release; a different
+    // asset in the same session must be downloaded again.
+    const cached =
+      (sameUpdate || previous === null) && file.exists && file.size === update.asset.size;
     let downloadStatus = sameUpdate ? get().downloadStatus : 'idle';
     let progress = sameUpdate ? get().progress : null;
     let downloadedUri = sameUpdate ? get().downloadedUri : null;
@@ -326,8 +330,19 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => {
       try {
         await module.installApk(file.contentUri, update.asset.sha256);
         set({ permissionNeeded: false, error: null });
-      } catch {
-        set({ error: 'install' });
+      } catch (installError) {
+        const code = (installError as { code?: string } | null)?.code;
+        if (code === 'CHECKSUM_MISMATCH' || code === 'MISSING_APK') {
+          removeFile(file);
+          set({
+            downloadStatus: 'idle',
+            downloadedUri: null,
+            progress: null,
+            error: 'download',
+          });
+        } else {
+          set({ error: 'install' });
+        }
       }
     },
 

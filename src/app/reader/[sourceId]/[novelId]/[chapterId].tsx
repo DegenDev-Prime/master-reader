@@ -39,6 +39,7 @@ import { downloadChapterRange } from '@/services/chapter-downloads';
 import { getChapterHtml, syncNovel } from '@/services/novel-catalog';
 
 import { chunkPages } from '@/narration/chunker';
+import { resolveChapterOrder } from '@/utils/chapter-order';
 import { prepareAudio } from '@/services/audio-session';
 import { parseChapterBlocks, type ChapterBlock } from '@/sources/content/parse';
 import { chapterDisplayTitle } from '@/sources/content/chapter-title';
@@ -207,14 +208,21 @@ export default function ReaderScreen() {
         if (cancelled) return;
         const audioText = chapterText(parsed);
         const audioChunks = chunkPages([{ index: current.position, content: audioText.text }]);
+        const audioOrder = resolveChapterOrder(
+          sourceId,
+          novelId,
+          list,
+          useSettingsStore.getState().settings.chapterSortPreferences,
+        );
+        const audioIndex = audioOrder.findIndex((chapter) => chapter.id === current.id);
         void prepareAudio(audioChunks, {
           sourceId,
           storyId: novelId,
           chapterId: current.id,
           title: book?.title ?? null,
           chapterLabel: chapterDisplayTitle(current.title) || current.title || null,
-          canPrevChapter: index > 0,
-          canNextChapter: index < list.length - 1,
+          canPrevChapter: audioIndex > 0,
+          canNextChapter: audioIndex >= 0 && audioIndex < audioOrder.length - 1,
         });
 
         const next = list[index + 1];

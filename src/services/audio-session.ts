@@ -17,6 +17,7 @@ import { chapterText } from '@/sources/content/chapter-text';
 import { parseChapterBlocks } from '@/sources/content/parse';
 import { useAudioStore } from '@/stores/audio';
 import { useSettingsStore } from '@/stores/settings';
+import { resolveChapterOrder } from '@/utils/chapter-order';
 import { t } from '@/i18n';
 
 import { getChapterHtml } from './novel-catalog';
@@ -194,7 +195,13 @@ export async function changeAudioChapter(
   if (!sourceId || !storyId || !chapterId) return false;
 
   try {
-    const chapters = await chapterRepository.listMetadata(sourceId, storyId);
+    const stored = await chapterRepository.listMetadata(sourceId, storyId);
+    const chapters = resolveChapterOrder(
+      sourceId,
+      storyId,
+      stored,
+      useSettingsStore.getState().settings.chapterSortPreferences,
+    );
     const index = chapters.findIndex((chapter) => chapter.id === chapterId);
     if (index < 0) return false;
 

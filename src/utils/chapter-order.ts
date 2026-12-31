@@ -195,3 +195,20 @@ export function sortChapters<T extends ChapterOrderItem>(
   }
   return list;
 }
+
+/**
+ * Orders chapters using the per-book preference the reader chose on the
+ * Chapters screen. Audio navigation and any other sequential consumer use this
+ * so next/previous follow the same order the user sees.
+ */
+export function resolveChapterOrder<T extends ChapterOrderItem>(
+  sourceId: string,
+  novelId: string,
+  chapters: readonly T[],
+  preferences: Record<string, ChapterSortPreference> | null | undefined,
+): T[] {
+  const preference =
+    normalizeChapterSortPreference(preferences?.[chapterSortKey(sourceId, novelId)]) ??
+    DEFAULT_CHAPTER_SORT;
+  return sortChapters(chapters, preference);
+}

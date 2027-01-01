@@ -74,6 +74,19 @@ export type StorySeries = {
   items: StorySeriesItem[];
 };
 
+export const READING_STATUSES = ['reading', 'planned', 'completed', 'on_hold', 'dropped'] as const;
+
+export type ReadingStatus = (typeof READING_STATUSES)[number];
+
+export const DEFAULT_READING_STATUS: ReadingStatus = 'reading';
+
+/** Accepts anything (e.g. a restored backup) and yields a valid status. */
+export function coerceReadingStatus(value: unknown): ReadingStatus {
+  return READING_STATUSES.includes(value as ReadingStatus)
+    ? (value as ReadingStatus)
+    : DEFAULT_READING_STATUS;
+}
+
 export type LibraryEntry = {
   sourceId: string;
   storyId: string;
@@ -82,6 +95,15 @@ export type LibraryEntry = {
   sortOrder?: number | null;
   lastReadAt?: number | null;
   isUnread: boolean;
+  status: ReadingStatus;
+};
+
+/** A user-defined shelf (custom collection) shown on the library screen. */
+export type LibraryShelf = {
+  id: string;
+  name: string;
+  /** unix seconds */
+  createdAt: number;
 };
 
 export type ReadingProgress = {

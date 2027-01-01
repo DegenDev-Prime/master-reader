@@ -57,6 +57,13 @@
       "when": 1794263355617,
       "tag": "0007_old_tana_nile",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798656612240,
+      "tag": "0008_furry_peter_parker",
+      "breakpoints": true
     }
   ]
 }

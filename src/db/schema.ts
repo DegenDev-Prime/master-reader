@@ -132,8 +132,31 @@ export const libraryEntries = sqliteTable(
     sortOrder: integer('sort_order'),
     lastReadAt: integer('last_read_at'),
     isUnread: integer('is_unread', { mode: 'boolean' }).notNull().default(true),
+    status: text('status').notNull().default('reading'),
   },
   (t) => [primaryKey({ columns: [t.sourceId, t.storyId] })],
+);
+
+/** User-defined library shelves (custom collections). */
+export const libraryShelves = sqliteTable('library_shelves', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  createdAt: integer('created_at').notNull().default(unixNow),
+});
+
+/** Story membership of a shelf. Removed with the shelf or the library entry. */
+export const libraryShelfItems = sqliteTable(
+  'library_shelf_items',
+  {
+    shelfId: text('shelf_id').notNull(),
+    sourceId: text('source_id').notNull(),
+    storyId: text('story_id').notNull(),
+    addedAt: integer('added_at').notNull().default(unixNow),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shelfId, t.sourceId, t.storyId] }),
+    index('library_shelf_items_story_idx').on(t.sourceId, t.storyId),
+  ],
 );
 
 export const readingProgress = sqliteTable(

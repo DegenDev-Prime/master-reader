@@ -128,6 +128,7 @@ export function decodeBackup(bytes: Uint8Array): BackupEnvelope {
     ...result.data,
     data: {
       levels: (result.data.data.levels ?? ['meta']) as BackupLevel[],
+      // Older backups have no reading status; the repository defaults it.
       library: result.data.data.library as LibraryEntry[],
       stories: result.data.data.stories as unknown as Story[],
       progress: result.data.data.progress as ReadingProgress[],

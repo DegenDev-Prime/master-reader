@@ -3,7 +3,7 @@ export { sourcesRepository } from './sources';
 export { storiesRepository } from './stories';
 export { authorsRepository } from './authors';
 export type { SourceRow, NewSourceRow } from './sources';
-export { libraryRepository } from './library';
+export { libraryRepository, libraryShelvesRepository } from './library';
 export type { LibraryStory } from './library';
 export { historyRepository } from './history';
 export type { RecordHistoryInput } from './history';

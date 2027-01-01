@@ -1,4 +1,5 @@
 import { downloadsRepository, pagesRepository, storiesRepository } from '@/db/repositories';
+import { chapterDownloadsRepository } from '@/db/repositories/chapter-downloads';
 import type { Download, Story } from '@/models/story';
 import { computeStorySizeBytes } from '@/utils/download';
 import { downloadItemsBytes, groupDownloadItems, type DownloadItem } from '@/utils/download-groups';
@@ -9,6 +10,13 @@ import { getSource } from './source-manager';
 
 export type { DownloadItem, DownloadSeriesGroup } from '@/utils/download-groups';
 export { downloadItemsBytes, groupDownloadItems };
+
+/** Per-story in-flight download runs, so a story can never be double-downloaded. */
+const inFlight = new Map<string, Promise<Download>>();
+
+function downloadKey(sourceId: string, storyId: string): string {
+  return `${sourceId}\u0000${storyId}`;
+}
 
 export async function listDownloadItems(): Promise<DownloadItem[]> {
   const entries = await downloadsRepository.list();
@@ -43,8 +51,8 @@ export async function enqueueDownload(story: Story): Promise<void> {
     sourceId: story.sourceId,
     storyId: story.id,
     status: 'queued',
+    totalPages: existing?.totalPages ?? null,
     downloadedPages: 0,
-    totalPages: null,
     sizeBytes: null,
     path: null,
     error: null,
@@ -77,13 +85,29 @@ export async function recoverInterruptedDownloads(): Promise<number> {
 /**
  * Downloads every page of a story, pinning the content and recording the size.
  * Status transitions: queued -> downloading -> completed | failed.
+ * A concurrent call for a story that is already running awaits the same run
+ * instead of double-fetching and racing the row updates.
  */
 export async function runDownload(sourceId: string, storyId: string): Promise<Download> {
+  const key = downloadKey(sourceId, storyId);
+  const running = inFlight.get(key);
+  if (running) return running;
+
+  const run = executeDownload(sourceId, storyId).finally(() => {
+    inFlight.delete(key);
+  });
+  inFlight.set(key, run);
+  return run;
+}
+
+async function executeDownload(sourceId: string, storyId: string): Promise<Download> {
   await downloadsRepository.upsert({
     sourceId,
     storyId,
     status: 'downloading',
     downloadedPages: 0,
+    error: null,
+    completedAt: null,
     startedAt: nowSeconds(),
   });
 
@@ -95,6 +119,8 @@ export async function runDownload(sourceId: string, storyId: string): Promise<Do
         status: 'downloading',
         downloadedPages: done,
         totalPages: total,
+        error: null,
+        completedAt: null,
       });
     });
     if (pages.length === 0) {
@@ -133,16 +159,30 @@ export async function runDownload(sourceId: string, storyId: string): Promise<Do
 }
 
 export async function removeDownload(sourceId: string, storyId: string): Promise<void> {
+  // A run in flight keeps writing its rows; await it so a delete cannot be
+  // clobbered back into existence by the finishing download.
+  const running = inFlight.get(downloadKey(sourceId, storyId));
+  if (running) await running.catch(() => undefined);
+
+  await chapterDownloadsRepository.remove(sourceId, storyId);
   await downloadsRepository.remove(sourceId, storyId);
   await pagesRepository.remove(sourceId, storyId);
 }
 
+/** Re-queues a failed download for another attempt, clearing stale error state. */
 export async function retryDownload(sourceId: string, storyId: string): Promise<void> {
+  const existing = await downloadsRepository.get(sourceId, storyId);
+  if (existing?.status === 'completed') return;
+  if (existing?.status === 'downloading') return;
+
   await downloadsRepository.upsert({
     sourceId,
     storyId,
     status: 'queued',
+    totalPages: existing?.totalPages ?? null,
     downloadedPages: 0,
+    sizeBytes: null,
+    path: null,
     error: null,
     startedAt: nowSeconds(),
     completedAt: null,

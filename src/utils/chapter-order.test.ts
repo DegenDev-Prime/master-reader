@@ -5,6 +5,7 @@ import {
   DEFAULT_CHAPTER_SORT,
   groupChaptersBySeries,
   normalizeChapterSortPreference,
+  resolveChapterOrder,
   sortChapters,
   type ChapterOrderItem,
 } from './chapter-order';
@@ -206,5 +207,73 @@ describe('normalizeChapterSortPreference', () => {
 describe('chapterSortKey', () => {
   it('includes the source and novel id', () => {
     expect(chapterSortKey('pawchive', 'patreon:123')).toBe('pawchive:patreon:123');
+  });
+});
+
+describe('resolveChapterOrder', () => {
+  const list = [
+    chapter('b', { position: 0, title: 'Chapter 2: Second' }),
+    chapter('a', { position: 1, title: 'Chapter 1: First' }),
+    chapter('c', { position: 2, title: 'Chapter 10: Last' }),
+  ];
+
+  it('falls back to provider order when the book has no preference', () => {
+    expect(
+      resolveChapterOrder('novelfire', 'shadow-slave', list, {}).map((item) => item.id),
+    ).toEqual(['b', 'a', 'c']);
+  });
+
+  it('applies the stored ordering for that book', () => {
+    const preferences = {
+      [chapterSortKey('novelfire', 'shadow-slave')]: {
+        mode: 'alphabetical' as const,
+        direction: 'asc' as const,
+      },
+    };
+    // Alphabetical compares the display titles (First, Last, Second).
+    expect(
+      resolveChapterOrder('novelfire', 'shadow-slave', list, preferences).map((item) => item.id),
+    ).toEqual(['a', 'c', 'b']);
+  });
+
+  it('ignores preferences stored for a different book', () => {
+    const preferences = {
+      [chapterSortKey('novelfire', 'other-book')]: {
+        mode: 'alphabetical' as const,
+        direction: 'asc' as const,
+      },
+    };
+    expect(
+      resolveChapterOrder('novelfire', 'shadow-slave', list, preferences).map((item) => item.id),
+    ).toEqual(['b', 'a', 'c']);
+  });
+
+  it('flattens series groups in series mode', () => {
+    const seriesList = [
+      chapter('b2', { position: 0, title: 'Beta - Chapter 2', volume: 'Beta', number: 2 }),
+      chapter('a1', { position: 1, title: 'Alpha - Chapter 1', volume: 'Alpha', number: 1 }),
+      chapter('b1', { position: 2, title: 'Beta - Chapter 1', volume: 'Beta', number: 1 }),
+    ];
+    const preferences = {
+      [chapterSortKey('pawchive', 'patreon:1')]: {
+        mode: 'series' as const,
+        direction: 'asc' as const,
+      },
+    };
+    expect(
+      resolveChapterOrder('pawchive', 'patreon:1', seriesList, preferences).map((item) => item.id),
+    ).toEqual(['a1', 'b1', 'b2']);
+  });
+
+  it('supports descending order', () => {
+    const preferences = {
+      [chapterSortKey('novelfire', 'shadow-slave')]: {
+        mode: 'provider' as const,
+        direction: 'desc' as const,
+      },
+    };
+    expect(
+      resolveChapterOrder('novelfire', 'shadow-slave', list, preferences).map((item) => item.id),
+    ).toEqual(['c', 'a', 'b']);
   });
 });

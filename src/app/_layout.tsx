@@ -73,6 +73,7 @@ function RootNavigator() {
         <Stack.Screen name="reader/[sourceId]/[id]" options={{ animation: 'fade' }} />
         <Stack.Screen name="downloads/index" />
         <Stack.Screen name="history" />
+        <Stack.Screen name="import" />
         <Stack.Screen name="sources" />
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/appearance" />

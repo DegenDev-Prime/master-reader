@@ -18,6 +18,7 @@ import { novelRepository } from '@/db/repositories/novels';
 import { progressRepository } from '@/db/repositories/progress';
 import { storyUpdatesRepository } from '@/db/repositories/story-updates';
 import { chapterNumberFromRef } from '@/services/chapter-number';
+import { isLocalNovel } from '@/services/import/local-source';
 import { nowSeconds } from '@/utils/time';
 import { useSettingsStore } from '@/stores/settings';
 
@@ -138,6 +139,16 @@ export type NovelSyncResult = {
 };
 
 export async function syncNovel(sourceId: string, novelId: string): Promise<NovelSyncResult> {
+  // Local books are fully stored at import time; a refresh would only hit the network.
+  if (isLocalNovel(sourceId)) {
+    const novel = await novelRepository.get(sourceId, novelId);
+    const chapters = await chapterRepository.listMetadata(sourceId, novelId);
+    if (novel && chapters.length > 0) {
+      return { novel, chapters, total: chapters.length };
+    }
+    throw new OfflineError('This imported book has no cached chapters.');
+  }
+
   if (isOffline()) {
     throw new OfflineError('This novel cannot be refreshed while offline.');
   }
@@ -291,7 +302,7 @@ export async function getChapterHtml(
   const cached = await chapterRepository.getContent(sourceId, novelId, chapterId);
   if (cached) return cached;
 
-  if (isOffline()) {
+  if (isOffline() || isLocalNovel(sourceId)) {
     throw new OfflineError('This chapter is not downloaded or cached yet.');
   }
 

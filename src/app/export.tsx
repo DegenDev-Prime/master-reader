@@ -19,6 +19,7 @@ import {
   progressRepository,
   storiesRepository,
 } from '@/db/repositories';
+import { chapterRepository } from '@/db/repositories/chapters';
 import { buildEpub } from '@/services/epub';
 import { useBackToParent } from '@/navigation/use-parent-back';
 
@@ -104,7 +105,24 @@ export default function ExportScreen() {
     setFailed(null);
     void (async () => {
       try {
-        const pages = await pagesRepository.listForStory(story.sourceId, story.id);
+        let pages = await pagesRepository.listForStory(story.sourceId, story.id);
+        if (pages.length === 0) {
+          // Local imports and chapter-catalog novels store content in `chapters`.
+          const chapters = await chapterRepository.listMetadata(story.sourceId, story.id);
+          const withContent = await Promise.all(
+            chapters.map(async (chapter) => ({
+              sourceId: story.sourceId,
+              storyId: story.id,
+              index: chapter.position,
+              id: chapter.id,
+              title: chapter.title,
+              content: await chapterRepository.getContent(story.sourceId, story.id, chapter.id),
+            })),
+          );
+          pages = withContent.filter(
+            (page): page is typeof page & { content: string } => page.content != null,
+          );
+        }
         const bytes = await buildEpub(story, pages);
         const file = new File(Paths.cache, `${story.sourceId}-${story.id}.epub`);
         if (file.exists) file.delete();

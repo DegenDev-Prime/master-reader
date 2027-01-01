@@ -346,6 +346,11 @@ export default function LibraryScreen() {
               onPress={() => router.push('/search')}
             />
             <IconButton
+              icon="add-circle-outline"
+              label={t('import.screenTitle')}
+              onPress={() => router.push('/import')}
+            />
+            <IconButton
               icon="download-outline"
               label={t('downloads.title')}
               onPress={() => router.push('/downloads')}

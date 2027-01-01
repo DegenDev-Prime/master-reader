@@ -11,6 +11,7 @@
  *   chapters/[sourceId]/[id]   story
  *   reader/.../[chapterId]     chapters
  *   history                    more
+ *   import                     more
  *   downloads                  more
  *   downloads/series/[id]      downloads
  *   sources                    more

@@ -31,6 +31,7 @@ const envelope: BackupEnvelope = {
     downloads: [],
     narration: [],
     narrationBookmarks: [],
+    annotations: [],
     settings: { theme: 'dark' },
     sources: [],
   },
@@ -71,6 +72,7 @@ describe('backup encoding', () => {
     expect(decoded.data.downloads).toEqual([]);
     expect(decoded.data.narration).toEqual([]);
     expect(decoded.data.narrationBookmarks).toEqual([]);
+    expect(decoded.data.annotations).toEqual([]);
   });
 
   it('rejects files that are not JSON', () => {

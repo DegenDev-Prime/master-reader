@@ -37,6 +37,9 @@ function AppChrome() {
 
 function RootNavigator() {
   const { palette, themeName } = useAppTheme();
+  const reducePageAnimation = useSettingsStore(
+    (state) => state.settings.reader.reducePageAnimation,
+  );
 
   const navigationTheme = useMemo(() => {
     const base = themeName === 'light' ? DefaultTheme : DarkTheme;
@@ -68,12 +71,16 @@ function RootNavigator() {
         <Stack.Screen name="chapters/[sourceId]/[id]" />
         <Stack.Screen
           name="reader/[sourceId]/[novelId]/[chapterId]"
-          options={{ animation: 'fade' }}
+          options={{ animation: reducePageAnimation ? 'none' : 'fade' }}
         />
-        <Stack.Screen name="reader/[sourceId]/[id]" options={{ animation: 'fade' }} />
+        <Stack.Screen
+          name="reader/[sourceId]/[id]"
+          options={{ animation: reducePageAnimation ? 'none' : 'fade' }}
+        />
         <Stack.Screen name="downloads/index" />
         <Stack.Screen name="history" />
         <Stack.Screen name="import" />
+        <Stack.Screen name="annotations/[sourceId]/[novelId]" />
         <Stack.Screen name="sources" />
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/appearance" />

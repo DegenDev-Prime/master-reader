@@ -22,7 +22,7 @@ type Props = {
   onClose: () => void;
 };
 
-const THEMES: ReaderThemeName[] = ['light', 'sepia', 'dark', 'black'];
+const THEMES: ReaderThemeName[] = ['light', 'sepia', 'dark', 'black', 'eink'];
 const FONTS: { value: ReaderFontFamily; label: string }[] = [
   { value: 'serif', label: 'reader.fontSerif' },
   { value: 'system', label: 'reader.fontSans' },
@@ -40,7 +40,7 @@ export function DisplaySheet({ visible, reader, palette, onChange, onClose }: Pr
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={reader.reducePageAnimation ? 'none' : 'slide'}
       statusBarTranslucent
       onRequestClose={onClose}
     >
@@ -171,6 +171,54 @@ export function DisplaySheet({ visible, reader, palette, onChange, onClose }: Pr
               </View>
             </Section>
 
+            <Section label={t('reader.autoScroll')} color={palette.muted}>
+              <View style={styles.row}>
+                <Choice
+                  label={t('reader.toggleOn')}
+                  selected={reader.autoScroll}
+                  palette={palette}
+                  onPress={() => update({ autoScroll: true })}
+                />
+                <Choice
+                  label={t('reader.toggleOff')}
+                  selected={!reader.autoScroll}
+                  palette={palette}
+                  onPress={() => update({ autoScroll: false })}
+                />
+              </View>
+              {reader.autoScroll ? (
+                <Stepper
+                  value={String(reader.autoScrollSpeed)}
+                  palette={palette}
+                  onDecrease={() =>
+                    update({ autoScrollSpeed: Math.max(1, reader.autoScrollSpeed - 1) })
+                  }
+                  onIncrease={() =>
+                    update({ autoScrollSpeed: Math.min(10, reader.autoScrollSpeed + 1) })
+                  }
+                  decreaseLabel={t('reader.autoScrollLabel')}
+                  increaseLabel={t('reader.autoScrollLabel')}
+                />
+              ) : null}
+            </Section>
+
+            <Section label={t('reader.continuousReading')} color={palette.muted}>
+              <View style={styles.row}>
+                <Choice
+                  label={t('reader.toggleOn')}
+                  selected={reader.continuousReading}
+                  palette={palette}
+                  onPress={() => update({ continuousReading: true })}
+                />
+                <Choice
+                  label={t('reader.toggleOff')}
+                  selected={!reader.continuousReading}
+                  palette={palette}
+                  onPress={() => update({ continuousReading: false })}
+                />
+              </View>
+            </Section>
+
             <View
               style={[
                 styles.preview,
@@ -242,7 +290,9 @@ function Choice({
         ? '#F4ECD8'
         : swatch === 'dark'
           ? '#14161A'
-          : '#000000';
+          : swatch === 'eink'
+            ? '#FFFFFF'
+            : '#000000';
 
   return (
     <Pressable

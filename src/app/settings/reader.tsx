@@ -21,6 +21,7 @@ const READER_THEMES: { value: ReaderThemeName; label: string }[] = [
   { value: 'sepia', label: t('settings.readerTheme.sepia') },
   { value: 'dark', label: t('settings.readerTheme.dark') },
   { value: 'black', label: t('settings.readerTheme.black') },
+  { value: 'eink', label: t('settings.readerTheme.eink') },
 ];
 
 const READER_FONTS: { value: ReaderFontFamily; label: string }[] = [
@@ -157,6 +158,97 @@ export default function ReaderSettingsScreen() {
                   role="radio"
                   selected={!settings.reader.reducePageAnimation}
                   onPress={() => updateReader({ reducePageAnimation: false })}
+                />
+              </View>
+            }
+          />
+          <Row
+            label={t('reader.continuousReading')}
+            description={t('reader.continuousReadingDescription')}
+            right={
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={t('reader.continuousReading')}
+                style={styles.chipsInline}
+              >
+                <Chip
+                  label={t('reader.toggleOn')}
+                  role="radio"
+                  selected={settings.reader.continuousReading}
+                  onPress={() => updateReader({ continuousReading: true })}
+                />
+                <Chip
+                  label={t('reader.toggleOff')}
+                  role="radio"
+                  selected={!settings.reader.continuousReading}
+                  onPress={() => updateReader({ continuousReading: false })}
+                />
+              </View>
+            }
+          />
+          <Row
+            label={t('reader.autoScroll')}
+            right={
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={t('reader.autoScroll')}
+                style={styles.chipsInline}
+              >
+                <Chip
+                  label={t('reader.toggleOn')}
+                  role="radio"
+                  selected={settings.reader.autoScroll}
+                  onPress={() => updateReader({ autoScroll: true })}
+                />
+                <Chip
+                  label={t('reader.toggleOff')}
+                  role="radio"
+                  selected={!settings.reader.autoScroll}
+                  onPress={() => updateReader({ autoScroll: false })}
+                />
+              </View>
+            }
+          />
+          {settings.reader.autoScroll ? (
+            <Row
+              label={t('reader.autoScrollLabel')}
+              right={
+                <Stepper
+                  value={settings.reader.autoScrollSpeed}
+                  onDecrease={() =>
+                    updateReader({
+                      autoScrollSpeed: Math.max(1, settings.reader.autoScrollSpeed - 1),
+                    })
+                  }
+                  onIncrease={() =>
+                    updateReader({
+                      autoScrollSpeed: Math.min(10, settings.reader.autoScrollSpeed + 1),
+                    })
+                  }
+                />
+              }
+            />
+          ) : null}
+          <Row
+            label={t('settings.volumeKeys')}
+            description={t('settings.volumeKeysDescription')}
+            right={
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={t('settings.volumeKeys')}
+                style={styles.chipsInline}
+              >
+                <Chip
+                  label={t('reader.toggleOn')}
+                  role="radio"
+                  selected={settings.navigateWithVolumeRocker}
+                  onPress={() => void setSetting('navigateWithVolumeRocker', true)}
+                />
+                <Chip
+                  label={t('reader.toggleOff')}
+                  role="radio"
+                  selected={!settings.navigateWithVolumeRocker}
+                  onPress={() => void setSetting('navigateWithVolumeRocker', false)}
                 />
               </View>
             }

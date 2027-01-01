@@ -17,6 +17,8 @@ type Props = {
   percent: number;
   canPrevious: boolean;
   canNext: boolean;
+  /** E-ink: chrome snaps instead of fading. */
+  reduceAnimation: boolean;
   onBack: () => void;
   onMore: () => void;
   onPrevious: () => void;
@@ -33,6 +35,7 @@ export function ReaderChrome({
   percent,
   canPrevious,
   canNext,
+  reduceAnimation,
   onBack,
   onMore,
   onPrevious,
@@ -44,12 +47,17 @@ export function ReaderChrome({
   const [opacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    if (reduceAnimation) {
+      // E-ink screens ghost on fades; snap straight to the target value.
+      opacity.setValue(visible ? 1 : 0);
+      return;
+    }
     Animated.timing(opacity, {
       toValue: visible ? 1 : 0,
       duration: 150,
       useNativeDriver: true,
     }).start();
-  }, [opacity, visible]);
+  }, [opacity, reduceAnimation, visible]);
 
   return (
     <>

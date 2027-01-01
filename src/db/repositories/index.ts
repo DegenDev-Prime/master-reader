@@ -21,5 +21,12 @@ export type { CacheEntryInput, CachedResponseRow } from './cache';
 export { listCacheRepository, listCacheId } from './list-cache';
 export type { ListCacheInput, ListCacheRow } from './list-cache';
 export { narrationRepository, narrationBookmarksRepository } from './narration';
+export {
+  ANNOTATION_COLORS,
+  annotationsRepository,
+  isAnnotationColor,
+  type Annotation,
+  type AnnotationColor,
+} from './annotations';
 export { toStory, toStoryRow } from '../mappers/story';
 export type { StoryRow, NewStoryRow } from '../mappers/story';

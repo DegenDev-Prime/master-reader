@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { memo, useCallback, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Linking,
   Pressable,
@@ -19,7 +19,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t } from '@/i18n';
 import type { ChapterBlock, InlineSpan } from '@/sources/content/parse';
 import type { ReaderSettings } from '@/services/settings';
-import { readerFontFamilies, type ReaderPalette } from '@/theme/reader';
+import { AUTO_SCROLL_STEP_PX, autoScrollIntervalForLevel } from '@/utils/auto-scroll';
+import { annotationColor, readerFontFamilies, type ReaderPalette } from '@/theme/reader';
+import type { Annotation } from '@/db/repositories/annotations';
 
 type Progress = { pct: number; blockIndex: number };
 
@@ -32,8 +34,12 @@ type Props = {
   initialScrollPct: number;
   initialParagraph: number | null;
   nextTitle: string | null;
+  /** Annotations keyed by paragraph index. */
+  annotations: Map<number, Annotation>;
+  autoScrollActive: boolean;
   onProgress: (progress: Progress) => void;
   onBlockPress: (blockIndex: number) => void;
+  onBlockLongPress: (blockIndex: number) => void;
   onNext: () => void;
   onBackToChapters: () => void;
   onMarkRead: () => void;
@@ -48,8 +54,11 @@ export const ChapterBody = memo(function ChapterBody({
   initialScrollPct,
   initialParagraph,
   nextTitle,
+  annotations,
+  autoScrollActive,
   onProgress,
   onBlockPress,
+  onBlockLongPress,
   onNext,
   onBackToChapters,
   onMarkRead,
@@ -60,9 +69,12 @@ export const ChapterBody = memo(function ChapterBody({
   const offsets = useRef<Record<number, number>>({});
   const contentHeight = useRef(0);
   const viewportHeight = useRef(0);
+  const scrollY = useRef(0);
+  const maxScrollY = useRef(0);
   const restored = useRef(false);
   const lastReport = useRef(0);
   const lastPercent = useRef(-1);
+  const [userPaused, setUserPaused] = useState(false);
 
   const fontFamily = readerFontFamilies[reader.fontFamily];
   const fontSize = reader.fontSize;
@@ -90,6 +102,8 @@ export const ChapterBody = memo(function ChapterBody({
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const max = Math.max(0, contentSize.height - layoutMeasurement.height);
+      scrollY.current = contentOffset.y;
+      maxScrollY.current = max;
       const pct = max > 0 ? Math.min(1, Math.max(0, contentOffset.y / max)) : 0;
       const probe = contentOffset.y + layoutMeasurement.height / 3;
       let blockIndex = 0;
@@ -110,6 +124,27 @@ export const ChapterBody = memo(function ChapterBody({
     [blocks.length, onProgress],
   );
 
+  // A user drag pauses auto-scroll for the rest of this chapter; the setting
+  // re-enables it on the next chapter. Auto-scroll drives onScroll itself, so
+  // only a real touch should pause it.
+  const onScrollBeginDrag = useCallback(() => {
+    setUserPaused(true);
+  }, []);
+
+  const autoScrolling = autoScrollActive && !userPaused;
+
+  useEffect(() => {
+    if (!autoScrolling) return;
+    const interval = autoScrollIntervalForLevel(reader.autoScrollSpeed);
+    const timer = setInterval(() => {
+      const nextY = Math.min(maxScrollY.current, scrollY.current + AUTO_SCROLL_STEP_PX);
+      if (nextY >= maxScrollY.current) setUserPaused(true);
+      // E-ink: timed steps must not tween; a non-animated scrollTo is a repaint.
+      scrollRef.current?.scrollTo({ y: nextY, animated: false });
+    }, interval);
+    return () => clearInterval(timer);
+  }, [autoScrolling, reader.autoScrollSpeed]);
+
   const onBlockLayout = useCallback(
     (index: number, event: LayoutChangeEvent) => {
       offsets.current[index] = event.nativeEvent.layout.y;
@@ -127,6 +162,17 @@ export const ChapterBody = memo(function ChapterBody({
     marginBottom: paragraphGap,
   };
 
+  const darkTheme = reader.theme === 'dark' || reader.theme === 'black';
+  const blockHighlight = (index: number): TextStyle | undefined => {
+    const annotation = annotations.get(index);
+    return annotation
+      ? { backgroundColor: annotationColor(annotation.color, darkTheme) }
+      : undefined;
+  };
+
+  const longPressHandlers = (index: number) =>
+    onBlockLongPress ? { onLongPress: () => onBlockLongPress(index), delayLongPress: 450 } : {};
+
   return (
     <ScrollView
       ref={scrollRef}
@@ -136,6 +182,7 @@ export const ChapterBody = memo(function ChapterBody({
         paddingTop: insets.top + 16,
       }}
       onScroll={onScroll}
+      onScrollBeginDrag={onScrollBeginDrag}
       scrollEventThrottle={16}
       onContentSizeChange={(_, h) => {
         contentHeight.current = h;
@@ -210,9 +257,11 @@ export const ChapterBody = memo(function ChapterBody({
                 accessibilityRole="header"
                 onLayout={(event) => onBlockLayout(index, event)}
                 onPress={onBlockPress ? () => onBlockPress(index) : undefined}
+                {...longPressHandlers(index)}
                 style={[
                   paragraphStyle,
                   styles.heading,
+                  blockHighlight(index),
                   {
                     color: palette.text,
                     fontSize: fontSize + (block.level <= 2 ? 4 : 2),
@@ -232,9 +281,11 @@ export const ChapterBody = memo(function ChapterBody({
                 selectable
                 onLayout={(event) => onBlockLayout(index, event)}
                 onPress={onBlockPress ? () => onBlockPress(index) : undefined}
+                {...longPressHandlers(index)}
                 style={[
                   paragraphStyle,
                   styles.pre,
+                  blockHighlight(index),
                   { color: palette.text, backgroundColor: palette.surface },
                 ]}
               >
@@ -262,7 +313,8 @@ export const ChapterBody = memo(function ChapterBody({
                 <Text
                   selectable
                   onPress={onBlockPress ? () => onBlockPress(index) : undefined}
-                  style={[paragraphStyle, styles.listText]}
+                  {...longPressHandlers(index)}
+                  style={[paragraphStyle, styles.listText, blockHighlight(index)]}
                 >
                   {renderSpans(block.spans, palette, fontFamily, fontSize, lineHeight)}
                 </Text>
@@ -280,9 +332,11 @@ export const ChapterBody = memo(function ChapterBody({
                 <Text
                   selectable
                   onPress={onBlockPress ? () => onBlockPress(index) : undefined}
+                  {...longPressHandlers(index)}
                   style={[
                     paragraphStyle,
                     styles.quoteText,
+                    blockHighlight(index),
                     { color: palette.muted, fontFamily, fontSize, lineHeight },
                   ]}
                 >
@@ -298,7 +352,8 @@ export const ChapterBody = memo(function ChapterBody({
               selectable
               onLayout={(event) => onBlockLayout(index, event)}
               onPress={onBlockPress ? () => onBlockPress(index) : undefined}
-              style={[paragraphStyle]}
+              {...longPressHandlers(index)}
+              style={[paragraphStyle, blockHighlight(index)]}
             >
               {renderSpans(block.spans, palette, fontFamily, fontSize, lineHeight)}
             </Text>
